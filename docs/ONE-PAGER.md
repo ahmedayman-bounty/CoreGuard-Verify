@@ -69,7 +69,7 @@ claim.
 | area | state |
 | --- | --- |
 | Quote engine | Built. Server quotes and widget previews share one plan function. |
-| Widget | `1.3.0`. White-label name, colour, logo. English and Arabic. |
+| Widget | `1.4.0`. Compact card, white-label name, colour, logo. English and Arabic. |
 | Repayment shield | Seven layers, evidence-typed defaults, portable passport, freeze rules. |
 | On-chain rail | Soroban escrow for the same collar. Repository reports 8/8 unit tests and a 38,420-byte WASM build. |
 | Verification | 620 end-to-end, 134 smoke, 94 UI/i18n and 18 SDK tests pass on this build. |

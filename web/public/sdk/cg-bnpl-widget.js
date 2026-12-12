@@ -33,7 +33,7 @@ import { planBnpl } from '../../../sdk/bnpl-plan.js';
  * on their next page load — pinning ?v= is supported for hosts that want
  * a frozen version, at their own risk of going stale.
  */
-export const WIDGET_VERSION = '1.3.0';
+export const WIDGET_VERSION = '1.4.0';
 
 export const DEFAULT_BRAND = Object.freeze({
   name: 'CoreGuard',
@@ -55,7 +55,7 @@ const STRINGS = {
   },
   ar: {
     title: 'ادفع بالـPi من خلال CoreGuard',
-    sub: 'اشترِ الآن وادفع لاحقًا · أقساط بالـPi فقط',
+    sub: 'اشترِ الآن وادفع لاحقًا · أقساط بالـPi\u00a0فقط',
     cta: 'احصل على خطة أقساطي',
     payments: 'دفعات',
     upTo: 'حتى',
@@ -180,36 +180,32 @@ export function renderCardHtml(opts = {}, plan, lang = 'en') {
     <div class="card" lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="${style}">
       <div class="head">
         <img class="logo" src="${escapeHtml(brand.logo)}" alt="" aria-hidden="true" />
-        <div class="headtext">
-          <div class="brandrow"><span class="brand">${brandHtml}</span><span class="pill">BNPL</span></div>
-          <div class="title">${t.title}</div>
-        </div>
+        <div class="brandrow"><span class="brand">${brandHtml}</span><span class="pill">BNPL</span></div>
       </div>
-      <div class="body">
-        <div class="sub">${t.sub}</div>
-        <div class="plan">${planLine(plan, lang)}</div>
-        <a class="cta" href="${escapeHtml(ctaHref(opts, plan, endpoint))}" target="_top" rel="noopener">${t.cta}</a>
-        <div class="fine">${t.fine}</div>
-      </div>
+      <div class="title">${t.title}</div>
+      <div class="sub">${t.sub}</div>
+      <div class="plan">${planLine(plan, lang)}</div>
+      <a class="cta" href="${escapeHtml(ctaHref(opts, plan, endpoint))}" target="_top" rel="noopener">${t.cta}</a>
+      <div class="fine">${t.fine}</div>
     </div>`;
 }
 
 const CSS = `
-.card{--cg:#FF8A00;--cg-hi:#FFB03A;--cg-dark:#C76B00;--cg-soft:rgba(255,138,0,.4);font-family:Inter,system-ui,sans-serif;border:1px solid var(--cg-soft);border-radius:22px;overflow:hidden;background:linear-gradient(180deg,#141C26,#0B0F14);color:#E6ECF5;max-width:430px;box-shadow:0 24px 60px -28px var(--cg-soft)}
-.head{display:flex;align-items:center;gap:14px;padding:18px 20px 0}
-.logo{width:60px;height:60px;flex:0 0 auto;object-fit:contain}
-.headtext{display:flex;flex-direction:column;gap:4px;min-width:0}
-.brandrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.brand{font-weight:800;font-size:16px;color:#fff;letter-spacing:.3px}
+.card{--cg:#FF8A00;--cg-hi:#FFB03A;--cg-dark:#C76B00;--cg-soft:rgba(255,138,0,.4);position:relative;isolation:isolate;box-sizing:border-box;width:100%;max-width:360px;padding:16px 16px 15px;font-family:Inter,'Segoe UI',system-ui,-apple-system,sans-serif;color:#E6ECF5;background:linear-gradient(158deg,#111823 0%,#0A0F15 58%,#080B0F 100%);border:1px solid rgba(245,247,250,.10);border-radius:20px;box-shadow:0 20px 44px -26px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.04);overflow:hidden}
+.card::before{content:"";position:absolute;top:-42%;inset-inline-end:-18%;width:78%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--cg-soft) 0%,transparent 68%);opacity:.55;z-index:-1;pointer-events:none}
+.head{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:44px;height:44px;flex:0 0 auto;object-fit:contain;filter:drop-shadow(0 5px 12px rgba(0,0,0,.55))}
+.brandrow{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap}
+.brand{font-weight:800;font-size:17px;color:#fff;letter-spacing:.2px;white-space:nowrap}
 .brand span{color:var(--cg)}
-.pill{font-size:10px;font-weight:800;letter-spacing:1px;color:var(--cg-hi);border:1px solid var(--cg-soft);border-radius:999px;padding:4px 10px}
-.title{font-size:20px;font-weight:800;color:#fff;line-height:1.25}
-.body{padding:14px 20px 20px;display:flex;flex-direction:column;gap:10px}
-.sub{font-size:13px;color:#93A1B4}
-.plan{font-size:13.5px;font-weight:600;color:#E6ECF5;background:rgba(255,255,255,.04);border:1px solid rgba(245,247,250,.1);border-radius:12px;padding:10px 12px}
-.fine{font-size:11px;color:#78889C;line-height:1.5}
-.cta{display:block;text-align:center;text-decoration:none;font-weight:700;font-size:15px;color:#fff;background:linear-gradient(135deg,var(--cg-hi),var(--cg) 55%,var(--cg-dark));border-radius:999px;padding:12px 18px;box-shadow:0 10px 26px -12px var(--cg-soft)}
-.cta:hover{filter:brightness(1.07)}
+.pill{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;line-height:1;color:var(--cg-hi);border:1px solid var(--cg-soft);border-radius:999px;padding:4px 9px;white-space:nowrap}
+.title{margin:13px 0 0;padding-inline-start:56px;font-size:17px;font-weight:800;color:#fff;line-height:1.3;letter-spacing:-.2px}
+.sub{margin-top:8px;font-size:12px;color:#8B96A8;line-height:1.45;text-wrap:pretty}
+.plan{margin-top:12px;font-size:13px;font-weight:600;line-height:1.45;color:#E9EEF6;background:rgba(255,255,255,.05);border:1px solid rgba(245,247,250,.12);border-radius:12px;padding:10px 12px;text-wrap:pretty}
+.cta{display:block;margin-top:12px;text-align:center;text-decoration:none;font-weight:800;font-size:14px;color:#fff;background:linear-gradient(135deg,#FFC24D 0%,var(--cg) 55%,var(--cg-dark) 100%);border-radius:999px;padding:12px 16px;box-shadow:0 12px 24px -14px var(--cg-soft)}
+.cta:hover{filter:brightness(1.06)}
+.card[lang="ar"] .sub,.card[lang="ar"] .plan,.card[lang="ar"] .fine{line-height:1.7}
+.fine{margin-top:11px;font-size:11px;color:#75829A;line-height:1.5;text-wrap:pretty}
 `;
 
 /**
@@ -291,7 +287,7 @@ function renderUnavailable(host, opts, lang, endpoint) {
   const t = STRINGS[lang] || STRINGS.en;
   const brand = resolveBrand(opts, endpoint);
   const cta = opts.ctaUrl || endpoint + '/app.html';
-  host.innerHTML = `<style>${CSS}</style><div class="card" lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="--cg:${brand.color};--cg-hi:${brand.colorHi};--cg-dark:${brand.colorDark};--cg-soft:${brand.colorSoft}"><div class="head"><img class="logo" src="${escapeHtml(brand.logo)}" alt="" aria-hidden="true" /><div class="headtext"><div class="brandrow"><span class="brand">${brand.name === DEFAULT_BRAND.name ? 'Core<span>Guard</span>' : escapeHtml(brand.name)}</span><span class="pill">BNPL</span></div><div class="title">${t.title}</div></div></div><div class="body"><div class="sub">${t.sub}</div><div class="fine">${t.priceDown}</div><a class="cta" href="${escapeHtml(cta)}" target="_top" rel="noopener">${t.cta}</a></div></div>`;
+  host.innerHTML = `<style>${CSS}</style><div class="card" lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="--cg:${brand.color};--cg-hi:${brand.colorHi};--cg-dark:${brand.colorDark};--cg-soft:${brand.colorSoft}"><div class="head"><img class="logo" src="${escapeHtml(brand.logo)}" alt="" aria-hidden="true" /><div class="brandrow"><span class="brand">${brand.name === DEFAULT_BRAND.name ? 'Core<span>Guard</span>' : escapeHtml(brand.name)}</span><span class="pill">BNPL</span></div></div><div class="title">${t.title}</div><div class="sub">${t.sub}</div><div class="fine">${t.priceDown}</div><a class="cta" href="${escapeHtml(cta)}" target="_top" rel="noopener">${t.cta}</a></div>`;
 }
 
 /* Backwards-compatible name: the preview is the shared plan function. */
