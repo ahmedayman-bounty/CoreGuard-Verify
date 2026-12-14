@@ -27,6 +27,7 @@ import { buildSettlementInstruction, computePartnerTerms, quotePartnerSettlement
 import { addUsd, evaluateOrigination, planBnpl, resolveReferencePrice, settleInstallment } from '../server/pi-bnpl.mjs';
 import { DEFAULT_PRICE_SOURCES, getPiPriceUsd, parseGateTicker, parseKrakenTicker, parseMexcTicker, parseOkxTicker, resetPiPriceCache } from '../server/pi-price.mjs';
 import { buildSettlementInstruction as buildMerchantInstruction, computeCgPoints, verifySettlementInstruction } from '../server/merchant-settlement.mjs';
+import { dispatchPiNotifications, planTrancheNotifications } from '../server/pi-notifications.mjs';
 import { buildTree, inclusionProof, verifyInclusion } from '../server/merkle.mjs';
 import { createGuard, createMemoryGuardStore, inputCommitment, outputCommitment, verifyGuardLog } from '../server/cg-guard.mjs';
 import { createFileGuardStore } from '../server/guard-store.mjs';
@@ -1698,6 +1699,37 @@ const main = async () => {
     `configured=${pinet.json?.validationKeyConfigured} status=${keyFile.status}`
   );
 
+  section('Cube Energy token metadata (pi.toml)');
+  const toml = await req('/.well-known/pi.toml');
+  ok('pi.toml is published', toml.status === 200, `got ${toml.status}`);
+  ok(
+    'pi.toml is served as plain text, per the official Tokens guide',
+    /^text\/plain\b/i.test(toml.headers.get('content-type') || ''),
+    `content-type=${toml.headers.get('content-type')}`
+  );
+  const tomlBody = toml.status === 200 ? toml.text : '';
+  const tomlField = (name) => (tomlBody.match(new RegExp(`^${name}\\s*=\\s*"([^"]*)"`, 'm')) || [])[1] || '';
+  for (const field of ['code', 'issuer', 'name', 'desc', 'image']) {
+    ok(`pi.toml carries the required "${field}" field`, tomlField(field).length > 0);
+  }
+  ok('pi.toml declares exactly one CURRENCIES section', (tomlBody.match(/^\[\[CURRENCIES\]\]$/gm) || []).length === 1);
+  ok('pi.toml token code is CUBE', tomlField('code') === 'CUBE');
+  ok(
+    'pi.toml issuer is a real Pi Testnet G-address or the marked placeholder',
+    /^G[A-Z2-7]{55}$/.test(tomlField('issuer')) || tomlField('issuer') === 'REPLACE_WITH_TESTNET_ISSUER_PUBLIC_ADDRESS',
+    tomlField('issuer')
+  );
+  ok(
+    'pi.toml image is https and points at an asset that ships',
+    /^https:\/\/[^/]+\/assets\//.test(tomlField('image')) &&
+      existsSync(join(ROOT, 'web', 'public', tomlField('image').replace(/^https:\/\/[^/]+/, ''))),
+    tomlField('image')
+  );
+  ok(
+    'pi.toml states it is testnet-only with no value',
+    /testnet/i.test(tomlField('desc')) && /no value/i.test(tomlField('desc'))
+  );
+
   section('Server edges');
   const traversal = await req('/..%2f..%2f..%2fetc%2fpasswd');
   ok('path traversal is refused', traversal.status === 403 || traversal.status === 404, `got ${traversal.status}`);
@@ -3359,11 +3391,30 @@ const main = async () => {
       layoutFull.includes('splash-phrase') && layoutFull.includes('Value comes from daily use') && phraseEverywhere,
       'see Splash in web/src/components/Layout.tsx'
     );
+    const widgetSource2 = readFileSync(join(ROOT, 'web/public/sdk/cg-bnpl-widget.js'), 'utf8');
+    ok(
+      'the embeddable widget shows the full official Pi Network lockup uncropped (v1.5.0)',
+      widgetSource2.includes('pi-network-official.png') && widgetSource2.includes('pimark-img') && widgetSource2.includes('1.5.0'),
+      'see web/public/sdk/cg-bnpl-widget.js'
+    );
+    const bitsSource = readFileSync(join(ROOT, 'web/src/components/bits.tsx'), 'utf8');
+    const piCoinBlock = bitsSource.slice(bitsSource.indexOf('export function PiCoin'), bitsSource.indexOf('export function BrandCoin'));
+    ok(
+      'amounts carry the Pi currency mark (π disc), never our G-coin (brand art stays out of money figures)',
+      piCoinBlock.includes('pi-network-official.png') && !piCoinBlock.includes('coin-g') && !piCoinBlock.includes('pi-amount-mark') && bitsSource.includes('export function BrandCoin'),
+      'see web/src/components/bits.tsx'
+    );
     const gateSource = readFileSync(join(ROOT, 'web/src/components/SignInGate.tsx'), 'utf8');
     const paySource = readFileSync(join(ROOT, 'web/src/pages/PayPage.tsx'), 'utf8');
     ok(
       'the app opens behind a branded Sign in with Pi gate using the official SDK scopes',
       gateSource.includes('Sign in with Pi') &&
+        gateSource.includes('Sign in with Pi (browser)') &&
+        gateSource.includes('signin-close') &&
+        readFileSync(join(ROOT, 'web/src/lib/session.ts'), 'utf8').includes('AUTH_TIMEOUT_MS') &&
+        readFileSync(join(ROOT, 'web/src/lib/session.ts'), 'utf8').includes('timed out after 30s') &&
+        readFileSync(join(ROOT, 'web/src/lib/api.ts'), 'utf8').includes('res.status !== 409') &&
+        readFileSync(join(ROOT, 'server/storage.mjs'), 'utf8').includes('pgSaveWithRetry') &&
         gateSource.includes('Wallet address: Your wallet address') &&
         paySource.includes("'wallet_address'") &&
         paySource.includes('SignInGate'),
@@ -3800,7 +3851,7 @@ const main = async () => {
     const readmeTop2 = readFileSync(join(ROOT, 'README.md'), 'utf8');
     ok(
       'the BNPL card preview is visible at the top of the README and the widget self-versions',
-      readmeTop2.includes('docs/assets/bnpl-hero.png') && widgetSource.includes('WIDGET_VERSION') && widgetSource.includes("'1.4.0'") && widgetSource.includes('/assets/brand/shield.png'),
+      readmeTop2.includes('docs/assets/bnpl-hero.png') && widgetSource.includes('WIDGET_VERSION') && widgetSource.includes("'1.5.0'") && widgetSource.includes('/assets/brand/shield.png'),
       'see README.md and web/public/sdk/cg-bnpl-widget.js'
     );
     ok(
@@ -3934,7 +3985,7 @@ const main = async () => {
     const brainstorm = readFileSync(join(ROOT, 'docs/BRAINSTORM.md'), 'utf8');
     ok(
       'both brainstorm ideas are documented with the live project link',
-      brainstorm.includes('6b16fffed95cfa6b6a791af3') && brainstorm.includes('Buy Now, Pay Later for Pi'),
+      brainstorm.includes('6b16fffed95cfa6b6a791af3') && brainstorm.includes('6b1d925c8eb4aec59dce1d6f') && brainstorm.includes('Buy Now, Pay Later for Pi'),
       'see docs/BRAINSTORM.md'
     );
   }
@@ -4407,7 +4458,204 @@ const main = async () => {
         readmeTop.includes('docs/assets/bnpl-card.svg'),
       'see docs/BNPL-CARD.md'
     );
+    const dashSeller = await signIn('dash_seller');
+    await req('/api/partners/settlement-profile', {
+      method: 'POST',
+      cookie: dashSeller.cookie,
+      body: { merchantId: 'dash-seller', model: 'MERCHANT_FUNDED', payoutAsset: 'PI', payoutDestination: 'G' + 'E'.repeat(55) },
+    });
+    const dashBuyer = await signIn('dash_buyer');
+    const dashDeal = await req('/api/bnpl/direct-deal', {
+      method: 'POST',
+      cookie: dashBuyer.cookie,
+      body: { sellerUsername: 'dash_seller', amountUsd: '40', tranches: 4, referencePriceUsd: '1', item: 'Dash item' },
+    });
+    await req('/api/bnpl/direct-deal/accept', {
+      method: 'POST',
+      cookie: dashSeller.cookie,
+      body: { dealId: dashDeal.json?.deal?.id },
+    });
+    const buyerDash = await req('/api/bnpl/mine', { cookie: dashBuyer.cookie });
+    const sellerDash = await req('/api/bnpl/mine', { cookie: dashSeller.cookie });
+    const buyerGroup = (buyerDash.json?.groups || []).find((g) => g.merchantId === 'dash-seller');
+    const sellerGroup = (sellerDash.json?.groups || []).find((g) => g.merchantId === 'dash-seller');
+    ok(
+      'the installments dashboard API shows both directions: buyer owes the seller, seller is owed by the buyer (with counterparty names)',
+      buyerGroup?.direction === 'OWE' &&
+        buyerGroup?.counterpartyUsername &&
+        buyerDash.json?.totals?.outstandingPi === '40' &&
+        sellerGroup?.direction === 'OWED' &&
+        sellerDash.json?.totals?.receivablePi === '40' &&
+        sellerGroup?.paidCount === 0,
+      `buyer=${JSON.stringify(buyerGroup).slice(0, 160)} sellerReceivable=${sellerDash.json?.totals?.receivablePi}`
+    );
+    const layoutSource2 = readFileSync(join(ROOT, 'web/src/components/Layout.tsx'), 'utf8');
+    const stylesSource2 = readFileSync(join(ROOT, 'web/src/styles.css'), 'utf8');
+    const sanadSource2 = readFileSync(join(ROOT, 'web/src/pages/SanadPage.tsx'), 'utf8');
+    ok(
+      'the active page glows in dropdowns and mobile (aria-current), and the dashboard renders summary tiles with progress',
+      layoutSource2.includes("'aria-current': 'page'") &&
+        layoutSource2.includes("links.some((l) => isActive(l.href))") &&
+        stylesSource2.includes('.nav-panel a.active') &&
+        sanadSource2.includes('inst-summary') &&
+        sanadSource2.includes('You owe') &&
+        sanadSource2.includes('Owed to you') &&
+        sanadSource2.includes('inst-bar'),
+      'see Layout.tsx / SanadPage.tsx'
+    );
+    const layoutFull2 = readFileSync(join(ROOT, 'web/src/components/Layout.tsx'), 'utf8');
+    const serverIndex = readFileSync(join(ROOT, 'server/index.mjs'), 'utf8');
+    const sanadFull = readFileSync(join(ROOT, 'web/src/pages/SanadPage.tsx'), 'utf8');
+    ok(
+      'the signed-in Pioneer Pi username stays visible in the header (resyncs on auth change), and sessions renew silently while active',
+      layoutFull2.includes('me-chip') &&
+        layoutFull2.includes('cg-auth-changed') &&
+        serverIndex.includes('maybeRenewSession') &&
+        serverIndex.includes('Silent sliding renewal') &&
+        sanadFull.includes('What is a sanad?'),
+      'see Layout.tsx / server/index.mjs / SanadPage.tsx'
+    );
+    const railUser = await signIn('rail_user');
+    const railFacility = await req('/api/finance/facilities', {
+      method: 'POST',
+      cookie: railUser.cookie,
+      body: { purpose: 'purchase', amountPi: 40, tranches: 4, bnplValueUsd: '40', referencePriceUsd: '1' },
+    });
+    const railId = railFacility.json?.facility?.id;
+    const railRead = await req('/api/bnpl/subscription-rail', {
+      method: 'POST',
+      cookie: railUser.cookie,
+      body: { facilityId: railId },
+    });
+    const railStranger = await signIn('rail_stranger');
+    const railForbidden = await req('/api/bnpl/subscription-rail', {
+      method: 'POST',
+      cookie: railStranger.cookie,
+      body: { facilityId: railId },
+    });
+    ok(
+      'every facility carries the interim subscription-rail envelope (exact remaining sum bound, 4 monthly pulls) and only the borrower can read it',
+      railFacility.status === 201 &&
+        railFacility.json?.facility?.subscriptionRail?.rail === 'PI_SUBSCRIPTION_SERVICE_INTERIM' &&
+        railFacility.json?.facility?.subscriptionRail?.approvalAmountPi === '40' &&
+        railFacility.json?.facility?.subscriptionRail?.periods === 4 &&
+        railFacility.json?.facility?.subscriptionRail?.cadence === 'monthly' &&
+        (railFacility.json?.facility?.subscriptionRail?.schedule || []).length === 4 &&
+        railRead.status === 200 &&
+        railRead.json?.rail?.facilityId === railId &&
+        railForbidden.status === 403,
+      `create=${railFacility.status} approval=${railFacility.json?.facility?.subscriptionRail?.approvalAmountPi} read=${railRead.status} stranger=${railForbidden.status}`
+    );
+    const notifyUser = await signIn('notify_user');
+    const notifyFacility = await req('/api/finance/facilities', {
+      method: 'POST',
+      cookie: notifyUser.cookie,
+      body: { purpose: 'purchase', amountPi: 40, tranches: 4, bnplValueUsd: '40', referencePriceUsd: '1' },
+    });
+    const notifyOptIn = await req('/api/bnpl/notifications/opt-in', {
+      method: 'POST',
+      cookie: notifyUser.cookie,
+      body: { enabled: true },
+    });
+    const notifyMine = await req('/api/bnpl/notifications/mine', { cookie: notifyUser.cookie });
+    const sched = notifyMine.json?.schedule || [];
+    const planCheck = planTrancheNotifications({ facility: notifyFacility.json?.facility, buyerUsername: 'notify_user' });
+    const dispatched = await dispatchPiNotifications({
+      entries: planCheck.entries,
+      consents: { notify_user: true },
+      apiKey: '',
+      now: 1700000000000,
+    });
+    ok(
+      'installment alerts: one-tap consent recorded, 14h-lead schedule for the buyer, sandbox dispatch honest SIMULATED with exact payload',
+      notifyFacility.status === 201 &&
+        notifyOptIn.status === 200 && notifyOptIn.json?.enabled === true &&
+        notifyMine.json?.consent?.enabled === true &&
+        sched.length === 4 &&
+        sched.every((e) => e.kind === 'DUE_SOON' && e.direction === 'OWE' && e.windowHours === 14) &&
+        (Date.parse(sched[0].dueAt) - Date.parse(sched[0].notifyAt)) === 14 * 60 * 60 * 1000 &&
+        dispatched.every((d) => d.status === 'SIMULATED' && d.channel === 'PI_IN_APP_NOTIFICATION_CENTER' && d.payload?.title),
+      `optin=${notifyOptIn.status} sched=${sched.length} firstLeadMs=${sched[0] ? Date.parse(sched[0].dueAt) - Date.parse(sched[0].notifyAt) : 'n/a'}`
+    );
+    const serverSrc4 = readFileSync(join(ROOT, 'server/index.mjs'), 'utf8');
+    ok(
+      'static serving is Sandbox/Pi-Browser embed-ready per the official onboarding guide (frame-ancestors self+Pi hosts, socialchain connect-src, no X-Frame-Options)',
+      serverSrc4.includes("frame-ancestors 'self' https://*.pinet.com https://*.minepi.com") &&
+        serverSrc4.includes('https://socialchain.app') &&
+        !serverSrc4.includes("'X-Frame-Options':"),
+      'see server/index.mjs static file headers'
+    );
+    const vercelCfg = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8'));
+    const edgeCsp = (vercelCfg.headers || []).flatMap((h) => h.headers || []).find((h) => h.key === 'Content-Security-Policy')?.value || '';
+    ok(
+      'edge serving (Vercel) carries the same embed CSP as the Node server (frame-ancestors + socialchain)',
+      edgeCsp.includes("frame-ancestors 'self' https://*.pinet.com https://*.minepi.com") && edgeCsp.includes('socialchain.app'),
+      'see vercel.json'
+    );
+    const auditDoc = readFileSync(join(ROOT, 'docs/OFFICIAL-GUIDES-AUDIT.md'), 'utf8');
+    const piWrapper = readFileSync(join(ROOT, 'web/src/lib/pi.ts'), 'utf8');
+    const paySrc2 = readFileSync(join(ROOT, 'web/src/pages/PayPage.tsx'), 'utf8');
+    const charityShell = readFileSync(join(ROOT, 'web/charity.html'), 'utf8');
+    const demoShell = readFileSync(join(ROOT, 'web/demo.html'), 'utf8');
+    ok(
+      'official-guide audit holds: SDK on charity/demo shells, init 2.0 before calls, real-id callbacks, no undocumented token reads',
+      auditDoc.includes('Official Pi guides audit') &&
+        charityShell.includes('sdk.minepi.com/pi-sdk.js') &&
+        demoShell.includes('sdk.minepi.com/pi-sdk.js') &&
+        piWrapper.includes("version: '2.0'") &&
+        paySrc2.includes('onReadyForServerApproval') &&
+        paySrc2.includes('onReadyForServerCompletion'),
+      'see docs/OFFICIAL-GUIDES-AUDIT.md'
+    );
+    const envMainnet = readFileSync(join(ROOT, '.env.mainnet.example'), 'utf8');
+    const onboardDoc = readFileSync(join(ROOT, 'docs/PI-ONBOARDING.md'), 'utf8');
+    ok(
+      'mainnet runs parallel from the same repo with separate env/data/domain (template + paired-app record, testnet untouched)',
+      envMainnet.includes('PI_NETWORK=mainnet') &&
+        envMainnet.includes('PI_API_KEY=') &&
+        !envMainnet.includes('sbx_') &&
+        onboardDoc.includes('6b171644ec71efe3b5848c1a') &&
+        onboardDoc.includes('sandbox:false'),
+      'see .env.mainnet.example / docs/PI-ONBOARDING.md'
+    );
+    const vercelCfg2 = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8'));
+    const fsExists = (await import('node:fs')).existsSync(join(ROOT, 'web/public/validation-key.txt'));
+    ok(
+      'domain validation is env-served only (no bundled static key file can shadow the per-lane env key)',
+      !fsExists &&
+        (vercelCfg2.rewrites || []).some((r) => r.source === '/validation-key.txt' && r.destination === '/api/index.js'),
+      'see vercel.json / api/index.js'
+    );
+    const adBannerSrc = readFileSync(join(ROOT, 'web/src/components/AdBanner.tsx'), 'utf8');
+    const serverSrcAds = readFileSync(join(ROOT, 'server/index.mjs'), 'utf8');
+    ok(
+      'Pi Ads are integrated exclusively and safely: gated by deployment flag, rewarded only after server mediator verification',
+      adBannerSrc.includes('adNetworkSupported') &&
+        adBannerSrc.includes("'/api/ads/reward'") &&
+        serverSrcAds.includes("route('POST', '/api/ads/reward'") &&
+        serverSrcAds.includes("mediator_ack_status === 'granted'") &&
+        serverSrcAds.includes("adsEnabled: process.env.PI_ADS_ENABLED === '1'"),
+      'see AdBanner.tsx / /api/ads/reward'
+    );
     const roadmapSource = readFileSync(join(ROOT, 'web/src/pages/RoadmapPage.tsx'), 'utf8');
+    const homeSource3 = readFileSync(join(ROOT, 'web/src/pages/HomePage.tsx'), 'utf8');
+    const layoutFull3 = readFileSync(join(ROOT, 'web/src/components/Layout.tsx'), 'utf8');
+    ok(
+      'CoreGuard Global is named and linked (GitHub + LinkedIn) in the app footer, homepage pledge, and roadmap',
+      layoutFull3.includes('https://github.com/coreguard-global') &&
+        layoutFull3.includes('https://www.linkedin.com/company/coreguard-global') &&
+        homeSource3.includes('CoreGuard Global') &&
+        roadmapSource.includes('CoreGuard Global — the organization behind CoreGuard'),
+      'see Layout.tsx / HomePage.tsx / RoadmapPage.tsx'
+    );
+    ok(
+      'the conditional Pi NEXT prize pledge is published on the homepage and roadmap (50/25/25, winning never promised)',
+      homeSource3.includes('If we win Pi NEXT') &&
+        homeSource3.includes('never promised') &&
+        roadmapSource.includes('Hackathon prize pledge (50 / 25 / 25)') &&
+        roadmapSource.includes('Conditional on winning'),
+      'see HomePage.tsx / RoadmapPage.tsx'
+    );
     const layoutSource = readFileSync(join(ROOT, 'web/src/components/Layout.tsx'), 'utf8');
     const arSource = readFileSync(join(ROOT, 'web/src/lib/i18n-ar.ts'), 'utf8');
     ok(

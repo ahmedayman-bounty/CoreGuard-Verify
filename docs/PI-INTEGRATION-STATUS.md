@@ -74,6 +74,13 @@ These are the honest remainders. None of them is hidden behind a green check.
   value (1/$ merchant-funded, 0.1/$ platform-funded), designed to map
   to the official Pi Launchpad engagement-score mechanism. Points are
   not a token.
+- **BNPL subscription rail (interim)**: every facility carries a
+  `cg-bnpl-subscription/1` envelope (exact remaining-tranche
+  allowance bound + pull schedule + cadence; `POST
+  /api/bnpl/subscription-rail`) riding Pi's on-chain Subscription
+  service until the Soroban escrow deploys. Distinct from the
+  registered Pro (588) / Sprint (590) entitlement tiers.
+  Registration runbook: `docs/PI-BNPL-SUBSCRIPTION-REGISTRATION.md`.
 - **Early settlement**: next-tranche or full payoff at identical
   agreed terms with a permanently zero early fee
   (`POST /api/bnpl/early-settle`); early payment earns the standard
@@ -84,6 +91,35 @@ These are the honest remainders. None of them is hidden behind a green check.
   12 months on both rails. Non-Pi instructions track partner
   acknowledgement (`AWAITING_PARTNER_EXECUTION` → `PARTNER_ACKNOWLEDGED`
   via secret-gated ack endpoint).
+- **Parallel mainnet track**: a Production (mainnet) app is
+  created and paired with the testnet app (2026-12-13); both run
+  from this repo with fully separate env/data/domains/keys
+  (`.env.mainnet.example`, `docs/PI-ONBOARDING.md`). Testnet
+  deployment is untouched.
+- **Embed headers (onboarding guide)**: static serving sends
+  `frame-ancestors 'self' https://*.pinet.com https://*.minepi.com`
+  (no `X-Frame-Options`) and `connect-src` incl.
+  `https://socialchain.app` — Sandbox/Pi Browser embed-ready per
+  `developers.minepi.com/agents.md`; funnel state in
+  `docs/PI-ONBOARDING.md`.
+- **Pi Ads (exclusive)**: official Ads module integrated —
+  availability probe, interstitial between flows, rewarded ads
+  credited **only** after server-side mediator verification
+  (`POST /api/ads/reward`); gated per-deployment by
+  `PI_ADS_ENABLED` (mainnet). No other ad network is loaded.
+- **Pi in-app installment notifications**: official Platform API
+  (`/v2/in_app_notifications/notify`) schedule per tranche —
+  DUE_SOON at due−14h and SETTLED at pull, both parties, exact
+  pull-time figures; one-tap in-app consent + the
+  `in_app_notifications` sign-in scope; honest SIMULATED records
+  without a live key/consent. (`server/pi-notifications.mjs`)
+- **Pi NEXT prize pledge (conditional)**: if announced a winner,
+  any prize splits 50% to CoreGuard Global as financing
+  pool/first partner · 25% platform
+  + smart-contract development under Pi core-team guidance toward
+  a supported Ecosystem application · 25% contributors, companies
+  and integrations. Published on the homepage + roadmap; never a
+  promise of winning.
 - **Token/NFT**: roadmap only (`docs/CUBE-ENERGY-ROADMAP-2027.md`, page at
   `/roadmap.html`) — Cube Energy (CUBE, fixed 200,100,000 max supply)
   launch window targeted H2 2027 and Founder Merchant NFT Q4 2027,
@@ -110,7 +146,7 @@ These are the honest remainders. None of them is hidden behind a green check.
 ## Reproduce
 
 ```
-npm run verify              # 654 end-to-end checks against a local sandbox server
+npm run verify              # 681 end-to-end checks against a local sandbox server
 npm run verify:assurance    # 97 checks incl. the 12 adversarial scenarios + tamper mutations + malformed fuzz
 npm run check:p5            # 274 checks — all green (Arabic coverage completed for every page)
 npm run smoke               # 156 checks

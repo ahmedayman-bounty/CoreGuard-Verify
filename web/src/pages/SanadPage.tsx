@@ -5,6 +5,8 @@ import { PageChrome, ModeChip } from '../components/Layout';
 import { api, fmtPi, toast } from '../lib/api';
 import { initPiForMode, loadConfig, piBridgeLikely, signInWithPi } from '../lib/session';
 import { buildSchedule } from '../lib/finance';
+import { PiCoin } from '../components/bits';
+import { AdRewardButton, AdRewardHint } from '../components/AdBanner';
 import type { SessionUser } from '../lib/types';
 
 interface SanadInstallment {
@@ -123,6 +125,7 @@ export default function SanadPage() {
   const [bnplBusy, setBnplBusy] = useState(false);
   const [bnplCreditLine, setBnplCreditLine] = useState<any>(null);
   const [mineGroups, setMineGroups] = useState<any[]>([]);
+  const [mineTotals, setMineTotals] = useState<any>(null);
 
   // BNPL deep link from a partner widget: ?bnpl=1&amountUsd=..&tranches=..&referencePriceUsd=..
   // The plan itself is always re-issued by the server after Pi sign-in;
@@ -165,7 +168,10 @@ export default function SanadPage() {
     void (async () => {
       try {
         const res = await api<any>('/api/bnpl/mine');
-        if (alive) setMineGroups(res.groups || []);
+        if (alive) {
+          setMineGroups(res.groups || []);
+          setMineTotals(res.totals || null);
+        }
       } catch {
         /* the panel simply stays empty */
       }
@@ -200,7 +206,7 @@ export default function SanadPage() {
   const signIn = useCallback(async (): Promise<SessionUser | null> => {
     setSigningIn(true);
     try {
-      const u = await signInWithPi({ cfg: cfgRef.current, scopes: ['username', 'payments', 'wallet_address'] });
+      const u = await signInWithPi({ cfg: cfgRef.current, scopes: ['username', 'payments', 'wallet_address', 'in_app_notifications'] });
       setUser(u);
       toast(`Signed in as ${u.username}`, 'ok');
       return u;
@@ -407,54 +413,201 @@ export default function SanadPage() {
               {mineGroups.length === 0 ? (
                 <p className="small muted">No installments yet.</p>
               ) : (
-                mineGroups.map((g) => (
-                  <div key={`${g.source}:${g.refId}`} className="mt-14">
-                    <div className="small">
-                      <strong>{g.source}</strong> · {g.count} · outstanding {g.outstandingPi} Pi
-                      {g.nextDueDate ? ` · next ${String(g.nextDueDate).slice(0, 10)}` : ''}
+                <>
+                  {mineTotals && (
+                    <div className="inst-summary">
+                      <div className="inst-tile owe">
+                        <div className="k">You owe</div>
+                        <div className="v">
+                          <PiCoin size={20} /> {mineTotals.outstandingPi} Pi
+                        </div>
+                        <div className="tiny dim">
+                          {mineTotals.nextDueDate ? `next ${String(mineTotals.nextDueDate).slice(0, 10)}` : 'nothing pending'}
+                        </div>
+                      </div>
+                      <div className="inst-tile owed">
+                        <div className="k">Owed to you</div>
+                        <div className="v">
+                          <PiCoin size={20} /> {mineTotals.receivablePi || '0'} Pi
+                        </div>
+                        <div className="tiny dim">
+                          {mineTotals.nextReceivableDate ? `next ${String(mineTotals.nextReceivableDate).slice(0, 10)}` : 'nothing owed to you'}
+                        </div>
+                      </div>
+                      <div className="inst-tile">
+                        <div className="k">Settled so far</div>
+                        <div className="v">
+                          <PiCoin size={20} /> {mineTotals.paidCount} installments
+                        </div>
+                        <div className="tiny dim">of {mineTotals.count} total</div>
+                      </div>
                     </div>
-                    {g.installments.map((inst: any, idx: number) => (
-                      <div key={idx} className="tiny dim">
-                        {inst.seq}. {inst.amountPi} Pi · {String(inst.dueDate || '').slice(0, 10)} · {inst.status}
+                  )}
+                  {mineGroups.map((g) => {
+                    const paidN = g.installments.filter((i: any) => i.status === 'paid' || i.status === 'covered').length;
+                    const pct = g.count ? Math.round((paidN / g.count) * 100) : 0;
+                    const isOwed = g.direction === 'OWED';
+                    return (
+                      <div key={`${g.source}:${g.refId}`} className={`inst-plan${Number(g.outstandingPi || 0) === 0 ? ' complete' : ''}`}>
+                        <div className="inst-head">
+                          <span className="inst-title">
+                            {g.title || (g.source === 'sanad' ? 'Sanad promise' : 'Installment plan')}
+                            {g.counterpartyUsername ? ` · ${isOwed ? 'from' : 'to'} ${g.counterpartyUsername}` : ''}
+                          </span>
+                          <span className={`pill ${isOwed ? 'pill-allow' : 'pill-orange'}`}>{isOwed ? 'Owed to you' : 'You owe'}</span>
+                        </div>
+                        <p className="small muted mt-8">
+                          {paidN} of {g.count} settled · outstanding {g.outstandingPi} Pi
+                          {g.nextDueDate ? ` · next ${String(g.nextDueDate).slice(0, 10)}` : ''}
+                        </p>
+                        <div className="inst-bar" aria-hidden="true">
+                          <span style={{ width: `${pct}%` }} />
+                        </div>
+                        {g.installments.map((inst: any, idx: number) => {
+                          const paid = inst.status === 'paid' || inst.status === 'covered';
+                          const late = !paid && inst.dueDate && Date.parse(inst.dueDate) < Date.now();
+                          return (
+                            <div key={idx} className="inst-row">
+                              <span className="seq">#{inst.seq}</span>
+                              <span className="amt">
+                                <PiCoin size={16} /> {inst.amountPi} Pi
+                              </span>
+                              <span className="due">{String(inst.dueDate || '').slice(0, 10)}</span>
+                              <span className={`pill ${paid ? 'pill-allow' : late ? 'pill-block' : 'pill-neutral'}`}>
+                                {paid ? 'paid' : late ? 'overdue' : 'pending'}
+                              </span>
+                              {inst.receiptId && (
+                                <a className="tiny" href={`/verify.html?receipt=${encodeURIComponent(inst.receiptId)}`}>
+                                  receipt
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {g.source === 'facility' && !isOwed && Number(g.outstandingPi || 0) > 0 && (
+                          <div className="flex flex-wrap mt-8" style={{ gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={async () => {
+                                try {
+                                  const res = await api<any>('/api/bnpl/early-settle', { method: 'POST', body: { facilityId: g.refId, mode: 'next' } });
+                                  location.href = res.firstPayPath;
+                                } catch (err) {
+                                  toast(err instanceof Error ? err.message : 'Could not prepare early settlement', 'error');
+                                }
+                              }}
+                            >
+                              Pay next early
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={async () => {
+                                try {
+                                  const res = await api<any>('/api/bnpl/early-settle', { method: 'POST', body: { facilityId: g.refId, mode: 'all' } });
+                                  location.href = res.firstPayPath;
+                                } catch (err) {
+                                  toast(err instanceof Error ? err.message : 'Could not prepare early settlement', 'error');
+                                }
+                              }}
+                            >
+                              Pay all remaining — no extra fee
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    ))}
-                    {g.source === 'facility' && Number(g.outstandingPi || 0) > 0 && (
-                      <div className="flex flex-wrap mt-8" style={{ gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={async () => {
-                            try {
-                              const res = await api<any>('/api/bnpl/early-settle', { method: 'POST', body: { facilityId: g.refId, mode: 'next' } });
-                              location.href = res.firstPayPath;
-                            } catch (err) {
-                              toast(err instanceof Error ? err.message : 'Could not prepare early settlement', 'error');
-                            }
-                          }}
-                        >
-                          Pay next early
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={async () => {
-                            try {
-                              const res = await api<any>('/api/bnpl/early-settle', { method: 'POST', body: { facilityId: g.refId, mode: 'all' } });
-                              location.href = res.firstPayPath;
-                            } catch (err) {
-                              toast(err instanceof Error ? err.message : 'Could not prepare early settlement', 'error');
-                            }
-                          }}
-                        >
-                          Pay all remaining — no extra fee
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))
+                    );
+                  })}
+                </>
               )}
             </section>
           )}
+
+          <section className="card" style={{ marginBottom: 22 }}>
+            <div className="card-hd">
+              <h3>What is a sanad?</h3>
+              <span className="pill pill-orange">PROOF, NOT ENFORCEMENT</span>
+            </div>
+            <p className="small muted">
+              A sanad is a documented promise between two Pioneers: who owes what, how much, and by when — signed by
+              both Pi identities and closed only by real Pi payment receipts. It replaces chat screenshots and
+              &ldquo;I never received it&rdquo; disputes with evidence anyone can verify.
+            </p>
+            <div className="grid grid-2 mt-14">
+              <div className="card card-tight">
+                <h3 style={{ fontSize: 15 }}>How it works, step by step</h3>
+                <p className="small muted mt-8">
+                  1) The lender writes the sanad: borrower username, amount in Pi, due date, and the agreed terms —
+                  installments, an optional documented late charge, a guarantor, or a collateral deposit for larger
+                  or purpose-bound promises. 2) The borrower accepts with their verified Pi sign-in; the server
+                  seals the acknowledgment with both identities and the exact terms. 3) The borrower repays in Pi,
+                  tranche by tranche if agreed; every payment settles against its invoice and the sealed receipt
+                  marks that installment paid. 4) When the last installment settles, the sanad closes for good.
+                </p>
+              </div>
+              <div className="card card-tight">
+                <h3 style={{ fontSize: 15 }}>What the sanad protects — and what it does not</h3>
+                <p className="small muted mt-8">
+                  It proves the promise existed and whether it was kept: settled history feeds your portable trust
+                  passport and your credit limit everywhere in the ecosystem. Larger promises can require a 20%
+                  collateral deposit or a guarantor stake that stands behind them. What it never does: CoreGuard
+                  never lends, holds, collects, or guarantees repayment — the money always moves between the two
+                  Pioneers through Pi payments. Honest bound, stated plainly: no system can guarantee that everyone
+                  pays; the sanad makes evasion expensive and visible instead of silent.
+                </p>
+              </div>
+              <div className="card card-tight">
+                <h3 style={{ fontSize: 15 }}>Your side at a glance</h3>
+                <p className="small muted mt-8">
+                  As a lender, your sanads show what is owed to you, what has settled, and what is overdue. As a
+                  borrower, your installments show each amount, date and status — and paying early is always free,
+                  with a credit against future platform fees. Late terms are exactly what both sides agreed and
+                  signed; nothing is added silently. Your settled outcomes travel with you in your trust profile.
+                </p>
+              </div>
+              <div className="card card-tight">
+                <h3 style={{ fontSize: 15 }}>Why not just pay directly?</h3>
+                <p className="small muted mt-8">
+                  A direct Pi transfer moves money but proves nothing: no agreed amount lock, no schedule, no
+                  record of who promised what. A sanad seals the terms first, binds every installment to evidence,
+                  and turns one payment into a reusable reputation — the passport that raises your limit at every
+                  partner who trusts settled receipts.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section className="card" style={{ marginBottom: 22 }}>
+            <div className="card-hd">
+              <h3>Installment alerts in Pi</h3>
+              <span className="pill pill-orange">14H BEFORE · AT SETTLEMENT</span>
+            </div>
+            <p className="small muted">
+              Get a Pi notification 14 hours before each installment is due and again the moment it settles —
+              for what you owe and for what is owed to you. Amounts stay honest: the due-soon notice shows the
+              approximate Pi figure (it floats inside your agreed collar until pull time) and the settled notice
+              states the exact amount deducted. Enable once; change or turn off any time.
+            </p>
+            <div className="flex flex-wrap mt-14" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={async () => {
+                  try {
+                    await api('/api/bnpl/notifications/opt-in', { method: 'POST', body: { enabled: true } });
+                    toast('Installment alerts enabled', 'ok');
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Could not enable alerts', 'error');
+                  }
+                }}
+              >
+                Enable installment alerts
+              </button>
+              <AdRewardButton />
+            </div>
+            <AdRewardHint />
+          </section>
 
           <div className="grid grid-3 mb-14">
             <div className="card card-tight">

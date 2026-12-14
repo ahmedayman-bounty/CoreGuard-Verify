@@ -44,7 +44,15 @@ export async function signInWithPi({
   if (cg?.sdkLoaded?.()) {
     cg.initForMode?.(cfg?.mode);
     try {
-      auth = await cg.authenticate(scopes, onIncomplete);
+      // Timeout-bounded: a Pi Browser build that never answers must fail
+      // closed with a clear, retryable error — never hang the gate.
+      const AUTH_TIMEOUT_MS = 30000;
+      auth = await Promise.race([
+        cg.authenticate(scopes, onIncomplete),
+        new Promise<never>((_resolve, reject) =>
+          setTimeout(() => reject(new Error('Pi sign-in timed out after 30s — the Pi dialog did not answer. Tap again, or use “Sign in with Pi (browser)” below the button.')), AUTH_TIMEOUT_MS),
+        ),
+      ]);
     } catch (err) {
       authError = err;
     }
@@ -72,6 +80,11 @@ export async function signInWithPi({
     method: 'POST',
     body: { accessToken: auth.accessToken },
   });
+  try {
+    window.dispatchEvent(new Event('cg-auth-changed'));
+  } catch {
+    /* older WebViews without Event dispatch — focus resync covers it */
+  }
   const confirmed = await confirmSession(res.user, live);
   // The wallet_address scope (when the Pioneer granted it) names the wallet
   // half of the acknowledgment — carried client-side only, never deposited.

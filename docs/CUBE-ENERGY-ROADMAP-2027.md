@@ -1,9 +1,15 @@
 # Cube Energy (CUBE) & Founder NFT — Roadmap 2026–2028
 
 > **Status of this document: a published roadmap, not an issuance.**
-> No CUBE token exists today. No NFT has been minted. Nothing here is a
-> promise of listing, price, allocation value, or returns. Windows are
+> No mainnet CUBE token exists today. No NFT has been minted. Nothing here
+> is a promise of listing, price, allocation value, or returns. Windows are
 > targets gated on official Pi processes named below. `VERIFIED ≠ SAFE`.
+> **Testnet rehearsal (2026-12-14):** a classic `CUBE` asset is being
+> issued on **Pi Testnet only** per the official Tokens guide — mechanics
+> rehearsal (trustline → mint → home domain → `pi.toml` wallet listing),
+> with **no value** and no mainnet rights. Runbook:
+> `docs/CUBE-TOKEN-TESTNET.md`; tool: `scripts/cube-token.mjs`. The
+> official mainnet launch remains Launchpad-gated below.
 
 ![Cube Energy poster — shopping, malls, apps, automotive and smart home, powered by Pi Network, with the CG token and the NFT marketplace](assets/cube-energy-poster.png)
 
@@ -154,6 +160,35 @@ exactly as it does to receipts.
 | H2 2027 (target) | Cube Energy (CUBE) launch window via official Pi Launchpad; points → engagement-tier distribution published | Pi Launchpad mainnet + project approval |
 | Q4 2027 (target) | Founder Merchant NFT drop + marketplace v1 | Snapshot integrity; token live |
 | 2028 (exploration) | Token-collateralized merchant credit & SAKK bonds | Legal review per jurisdiction; token live & audited |
+| Pi NEXT (conditional) | Prize pledge activates only if announced a winner: 50% financing pool / first partner, 25% platform+contracts under core-team guidance, 25% contributors & integrations | Hackathon outcome (never promised) |
+
+## Pi NEXT hackathon prize pledge (conditional on winning)
+
+If CoreGuard is announced a winner at Pi NEXT, any prize is
+allocated **50 / 25 / 25**, published here and on the roadmap page
+so the community can hold us to it:
+
+- **50% — financing fund (CoreGuard Global)**: goes to
+  **CoreGuard Global** — our organization — as the first financing
+  partner for loans and credit (a licensed lending partner), or
+  becomes the financing pool itself if no licensed partner
+  arrives first. Follow the organization:
+  [LinkedIn](https://www.linkedin.com/company/coreguard-global) ·
+  [GitHub](https://github.com/coreguard-global). The pool
+  funds merchant credit and SAKK-bond collateral under the same
+  honesty rules (residual reported, never hidden).
+- **25% — platform & contract development under Pi core-team
+  guidance**: strengthening the platform, the Soroban escrow and
+  the widget rails, with the explicit ambition of becoming a
+  supported application within the core Pi Ecosystem under
+  core-team supervision.
+- **25% — contributors, companies & integrations**: rewards for
+  the builders, companies and integration partners who ship with
+  us (the same settled-evidence principle as CG Points).
+
+This is a pledge for winners'-announcement day. Winning is never
+promised, and no allocation exists until a prize does; if we do
+not win, this section simply never activates.
 
 ## What could make this not happen (stated plainly)
 

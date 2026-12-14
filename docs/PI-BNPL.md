@@ -391,6 +391,68 @@ sealed receipts per tranche, and cashback funded from settlement fee
 pools. What the mall buys: larger baskets from installment-capable
 customers — without financing them, unless it chooses to.
 
+## Interim subscription rail (until the escrow deploys)
+
+Every facility now carries a `subscriptionRail` envelope
+(`cg-bnpl-subscription/1`, planned by `planBnplSubscriptionRail`):
+the buyer's pre-approved allowance bound (the exact sum of
+remaining tranches — the service can never pull beyond it), the
+cadence from the plan interval, and one scheduled pull per
+remaining tranche. `POST /api/bnpl/subscription-rail` re-reads the
+envelope for a facility (borrower-only). This is distinct from
+the platform's own entitlement services (Pro ID 588, Sprint ID
+590) which gate paid platform features, not installments.
+Registration runbook: `docs/PI-BNPL-SUBSCRIPTION-REGISTRATION.md`.
+Honest interim limits: the buyer can revoke the subscription
+allowance in the Pi model; revocation past grace is recorded as
+evidenced default, freezes the shield, and travels in the passport
+— the evidence layer makes the interim rail safe to operate in the
+open, and the dedicated escrow replaces it plan-by-plan once
+deployed after core-team review.
+
+## Pi in-app notifications (official Platform API)
+
+Installment alerts ride Pi's official Notification Center
+(`POST /v2/in_app_notifications/notify`, Server API Key — the
+bell in the Pi app the owner screenshotted). Per pending tranche
+the server plans, for **both parties** (buyer + seller/lender):
+
+- **DUE_SOON** at due−14h (the instant is UTC-exact; display is
+  the viewer's local time): buyer sees the approximate Pi figure
+  and the collar note; seller sees the incoming receivable.
+- **SETTLED** at pull time with the exact deducted/received Pi
+  amount and fee itemization (0 early fee; agreed plan fee
+  already in terms).
+
+Delivery is honest by construction: sending requires (a) a live
+Server API Key and (b) the recipient's consent — the one-tap
+in-app opt-in (`POST /api/bnpl/notifications/opt-in`) together
+with the `in_app_notifications` scope granted at Pi sign-in
+(the scope is now requested in the main sign-in paths). Without
+either, entries record as `SIMULATED` with the exact would-be
+payload (official limits: 256/request, 48/user/day; best-effort
+per-user delivery per Pi's reference). Pulls at due time execute
+through the interim subscription allowance (above) at the exact
+due instant, so the settled amount is the pull-time collar
+amount — never a stale estimate presented as final.
+
+## Pi Ads (exclusive network, mainnet-gated)
+
+Ads run exclusively through Pi's official Ads module
+(`Pi.Ads` via `web/src/lib/pi.ts` + `AdBanner`): availability is
+probed with `nativeFeaturesList()` (`ad_network`), then the
+official advanced flow (`isAdReady` → `requestAd` → `showAd`).
+Rewarded ads credit a small fixed rebate **only** after the
+server confirms `mediator_ack_status === 'granted'` via
+`GET /ads_network/status/{adId}` (`POST /api/ads/reward`) — the
+client result alone never credits. Interstitials are for natural
+between-flow pauses only. The whole surface is gated by
+`PI_ADS_ENABLED=1` (set on the **mainnet** deployment; testnet
+stays ad-free by default). Loading banner ads remain the Portal
+toggle (Ads Settings), not SDK-driven. Revenue follows the Pi Ad
+Network terms (approval, KYC, ≥1000 daily users, $500 threshold,
+live-environment impressions) — no revenue is promised here.
+
 ## Verification
 
 - `npm run verify` — BNPL collar section: plan schedule and fee split,

@@ -8,3 +8,7 @@ node_modules/
 __pycache__/
 *.pyc
 zk/build/
+.env.mainnet
+.env.testnet
+.vercel
+.env*

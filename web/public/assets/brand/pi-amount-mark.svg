@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" role="img" aria-label="Pi Network">
+  <!-- Official Pi Network logo artwork (minepi.com, sha256 682ad045...03c1).
+       Square uncropped mount for tight inline slots; amounts reserve
+       horizontal space for the full wide lockup (preferred). Trademarks
+       belong to the Pi Community Company — see NOTICE. -->
+  <image href="/assets/brand/pi-network-official.png" x="0" y="192" width="500" height="116" preserveAspectRatio="xMidYMid meet"/>
+</svg>

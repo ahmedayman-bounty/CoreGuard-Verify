@@ -3,8 +3,30 @@
 import type { Check, Receipt } from '../lib/types';
 import { fmtPi, shortId } from '../lib/api';
 
-/** The gold Pi mark shown beside Pi amounts. Decorative: the text says Pi. */
+/**
+ * The amount mark shown beside Pi figures: the **official Pi Network
+ * logo artwork** (π in the circle + wordmark, retrieved from
+ * minepi.com; attribution in NOTICE). Height-sized so the wide
+ * artwork reads at amount scale. Decorative — the adjacent text
+ * always says "Pi". Deliberately NOT our G-coin (BrandCoin below):
+ * brand art never sits inside money figures.
+ */
 export function PiCoin({ size = 18 }: { size?: number }) {
+  return (
+    <img
+      className="pi-coin pi-coin-official"
+      src="/assets/brand/pi-network-official.png"
+      alt=""
+      height={size}
+      style={{ width: 'auto' }}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
+/** Our gold G-coin — brand art only (hero/poster contexts), never amounts. */
+export function BrandCoin({ size = 64 }: { size?: number }) {
   return (
     <img
       className="pi-coin"

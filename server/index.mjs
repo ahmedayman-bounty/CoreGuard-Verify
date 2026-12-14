@@ -140,11 +140,13 @@ import { createHorizonVerifier } from './horizon.mjs';
 import {
   SUBSCRIPTION_SERVICE,
   SUBSCRIPTION_TIERS,
+  planBnplSubscriptionRail,
   subscriptionGateEnabled,
   evaluateEntitlement,
   ensureTrial,
   verifySubscriptionClaim,
 } from './subscription.mjs';
+import { dispatchPiNotifications, planTrancheNotifications } from './pi-notifications.mjs';
 import { isSubscriptionActiveOnChain } from './soroban.mjs';
 import { verifyLiveSettlement } from './x402-settle.mjs';
 
@@ -319,10 +321,28 @@ function readSession(req) {
   try {
     const payload = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
     if (payload.exp < now() || payload.m !== pi.mode) return null;
-    return { uid: payload.u, username: payload.n };
+    return { uid: payload.u, username: payload.n, exp: payload.exp };
   } catch {
     return null;
   }
+}
+
+/**
+ * Silent sliding renewal: an active session is quietly re-issued with a
+ * fresh TTL on authenticated requests (throttled to once per 30 minutes
+ * per token), so a Pioneer using the app stays signed in indefinitely
+ * while active — logout happens only on explicit sign-out (or 8h of
+ * total inactivity). The cookie attributes mirror the login issuance.
+ */
+function maybeRenewSession(req, res, session) {
+  if (!session?.uid) return;
+  const remaining = (session.exp || 0) - now();
+  if (remaining > SESSION_TTL - 30 * 60 * 1000) return; // recently issued
+  const forwarded = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const overHttps = forwarded === 'https' || req.socket.encrypted;
+  const sameSite = overHttps ? 'SameSite=None; Secure;' : 'SameSite=Strict;';
+  const fresh = issueSession({ uid: session.uid, username: session.username });
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(fresh)}; Path=/; HttpOnly; ${sameSite} Max-Age=${SESSION_TTL / 1000}`);
 }
 
 /* -------------------------------------------------------------- CSRF guard */
@@ -1620,6 +1640,9 @@ const publicConfig = () => ({
   // Pi OAuth client_id is public by design (no secret) — enables the
   // Pi.signIn() flow in Pi Browser and ordinary browsers alike.
   oauthClientId: process.env.PI_OAUTH_CLIENT_ID || null,
+  // Pi Ads (exclusive network): enabled per-deployment via env; the
+  // frontend hides every ad surface unless this is true.
+  adsEnabled: process.env.PI_ADS_ENABLED === '1',
   sdkVersions: { client: '2.0', platform: 'v2' },
   capabilities: {
     piAuth: pi.mode === 'live' ? 'LIVE' : 'SANDBOX',
@@ -2206,6 +2229,28 @@ route('POST', '/api/platform/settle', async (req, res, ctx) => {
   json(res, 201, { invoiceId: invoice.id, totalPi, count: due.length, payPath: `/app.html?invoice=${invoice.id}` });
 });
 
+/** Rewarded ads: verify with Pi's mediator server-side; only a
+ *  'granted' status earns the (small, fixed) rebate credit. The client
+ *  result alone never credits anything (official advanced-usage rule). */
+const REWARDED_AD_REWARD_PI = 0.01;
+route('POST', '/api/ads/reward', async (req, res, ctx) => {
+  if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
+  const adId = String((ctx.body || {}).adId || '').trim();
+  if (!adId) return json(res, 400, { error: 'adId is required' });
+  try {
+    const status = await pi.rewardedAdStatus(adId);
+    const granted = status?.mediator_ack_status === 'granted';
+    let rewardPi = '0';
+    if (granted) {
+      rewardPi = String(REWARDED_AD_REWARD_PI);
+      accrueRebateCredit(ctx.session.username, REWARDED_AD_REWARD_PI, 'rewarded-ad', `ad:${adId}`);
+    }
+    json(res, 200, { granted, mediatorAckStatus: status?.mediator_ack_status ?? null, rewardPi });
+  } catch (err) {
+    json(res, err.status && err.status < 500 ? err.status : 502, { error: 'ad status could not be verified', detail: String(err.message || err) });
+  }
+});
+
 /** Rewarded-ad verification: the client shows the ad, the server asks Pi's
  *  mediator whether it truly paid out. Never trust the client's word. */
 route('POST', '/api/ads/verify', async (req, res, ctx) => {
@@ -2776,6 +2821,15 @@ route('POST', '/api/finance/facilities', async (req, res, ctx) => {
     createdAt: new Date().toISOString(),
     completedAt: null,
   };
+  // Interim subscription rail envelope: the buyer's pre-approved
+  // allowance bound + per-tranche pull schedule (moves no funds here).
+  facility.subscriptionRail = planBnplSubscriptionRail({
+    facilityId,
+    tranches,
+    intervalDays,
+    serviceId: body.subscriptionServiceId != null ? Number(body.subscriptionServiceId) : null,
+    serviceName: body.subscriptionServiceName || null,
+  });
   if (body.merchantId) facility.merchantId = String(body.merchantId).trim().slice(0, 80);
   if (body.mallId) facility.mallId = String(body.mallId).trim().slice(0, 80);
   if (bnplContribution != null) {
@@ -3491,6 +3545,24 @@ route('GET', '/api/bnpl/direct-deals/mine', async (req, res, ctx) => {
 // 'next' returns the earliest pending tranche's existing invoice;
 // 'all' creates (or reuses) one consolidated payoff invoice that, on
 // settlement, marks every remaining tranche paid.
+route('POST', '/api/bnpl/subscription-rail', async (req, res, ctx) => {
+  if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
+  const body = ctx.body || {};
+  const facility = (db().facilities || []).find((f) => f.id === String(body.facilityId || ''));
+  if (!facility) return json(res, 404, { error: 'facility not found', code: 'FACILITY_NOT_FOUND' });
+  if (facility.borrowerUid !== ctx.session.uid) {
+    return json(res, 403, { error: 'only the borrower can plan the subscription rail for this facility', code: 'NOT_THE_BORROWER' });
+  }
+  const rail = facility.subscriptionRail || planBnplSubscriptionRail({
+    facilityId: facility.id,
+    tranches: facility.tranches || [],
+    intervalDays: body.intervalDays != null ? Number(body.intervalDays) : 30,
+    serviceId: body.serviceId != null ? Number(body.serviceId) : null,
+    serviceName: body.serviceName || null,
+  });
+  json(res, 200, { rail });
+});
+
 route('POST', '/api/bnpl/early-settle', async (req, res, ctx) => {
   if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
   const body = ctx.body || {};
@@ -3544,12 +3616,68 @@ route('POST', '/api/bnpl/early-settle', async (req, res, ctx) => {
   });
 });
 
+// Pi in-app notification consent + schedule reads. Consent is the
+// user's explicit choice inside our app (one tap, alongside the Pi
+// `in_app_notifications` scope granted at sign-in); DUE_SOON (14h)
+// + SETTLED notices cover both directions. Without consent or a
+// server API key, dispatch records SIMULATED entries with the exact
+// would-be payload — never faked as delivered.
+route('POST', '/api/bnpl/notifications/opt-in', async (req, res, ctx) => {
+  if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
+  db().notificationConsents ??= {};
+  const key = normPiUsername(ctx.session.username);
+  const enabled = (ctx.body || {}).enabled !== false;
+  if (enabled) db().notificationConsents[key] = { enabled: true, at: new Date().toISOString(), uid: ctx.session.uid };
+  else delete db().notificationConsents[key];
+  save();
+  json(res, 200, { enabled, username: ctx.session.username });
+});
+
+route('GET', '/api/bnpl/notifications/mine', async (req, res, ctx) => {
+  if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
+  const key = normPiUsername(ctx.session.username);
+  const consent = (db().notificationConsents || {})[key] || null;
+  const mine = [];
+  for (const f of db().facilities || []) {
+    const sellerUsername = f.settlementInstruction?.tenantKey
+      ? (db().settlementProfiles || []).find((pr) => pr.tenantKey === f.settlementInstruction.tenantKey)?.ownerUsername || null
+      : null;
+    const plan = planTrancheNotifications({ facility: f, buyerUsername: f.borrowerUsername || null, sellerUsername });
+    for (const e of plan.entries) if (normPiUsername(e.recipientUsername) === key) mine.push(e);
+  }
+  for (const sanad of db().sanads || []) {
+    const fakeFacility = {
+      id: sanad.id,
+      tranches: (sanad.installments && sanad.installments.length ? sanad.installments : [{ seq: 1, amountPi: sanad.amountPi, dueDate: sanad.dueDate, status: sanad.status === 'repaid' ? 'paid' : 'pending' }]),
+    };
+    const plan = planTrancheNotifications({
+      facility: fakeFacility,
+      buyerUsername: sanad.borrowerUsername || null,
+      lenderUsername: sanad.lenderUsername || null,
+    });
+    for (const e of plan.entries) if (normPiUsername(e.recipientUsername) === key) mine.push(e);
+  }
+  mine.sort((a, b) => String(a.notifyAt).localeCompare(String(b.notifyAt)));
+  json(res, 200, { consent, schedule: mine });
+});
+
 route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
   if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
   const installments = [];
   const outstandingParts = [];
+  const meKey = normPiUsername(ctx.session.username);
+  const receivableParts = [];
   for (const facility of db().facilities || []) {
-    if (facility.borrowerUid !== ctx.session.uid) continue;
+    const isBorrower = facility.borrowerUid === ctx.session.uid;
+    const isSeller = facility.merchantId &&
+      (db().settlementProfiles || []).some((pr) => pr.merchantId === facility.merchantId && normPiUsername(pr.ownerUsername) === meKey);
+    // The seller behind a facility lives in its frozen instruction.
+    const sellerUsername = facility.settlementInstruction?.tenantKey
+      ? (db().settlementProfiles || []).find((pr) => pr.tenantKey === facility.settlementInstruction.tenantKey)?.ownerUsername || null
+      : null;
+    const isSellerByInstruction = !!sellerUsername && normPiUsername(sellerUsername) === meKey;
+    if (!isBorrower && !isSeller && !isSellerByInstruction) continue;
+    const direction = isBorrower ? 'OWE' : 'OWED';
     for (const tranche of facility.tranches || []) {
       installments.push({
         source: 'facility',
@@ -3559,12 +3687,25 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
         dueDate: tranche.dueDate,
         status: tranche.status,
         receiptId: tranche.receiptId || null,
+        direction,
+        counterpartyUsername: isBorrower ? sellerUsername : facility.borrowerUsername || null,
+        merchantId: facility.merchantId || null,
+        mallId: facility.mallId || null,
+        title: facility.directDealId ? 'Direct deal purchase' : facility.merchantId ? 'Merchant purchase' : 'Installment plan',
+        bnpl: !!facility.bnplValueUsd,
       });
-      if (tranche.status !== 'paid') outstandingParts.push(String(tranche.amountPi));
+      if (tranche.status !== 'paid') {
+        if (direction === 'OWE') outstandingParts.push(String(tranche.amountPi));
+        else receivableParts.push(String(tranche.amountPi));
+      }
     }
   }
   for (const sanad of db().sanads || []) {
-    if (sanad.borrowerUid !== ctx.session.uid && !sameUsername(sanad.borrowerUsername, ctx.session.username)) continue;
+    const isBorrower = sanad.borrowerUid === ctx.session.uid || sameUsername(sanad.borrowerUsername, ctx.session.username);
+    const isLender = sanad.lenderUid === ctx.session.uid || sameUsername(sanad.lenderUsername, ctx.session.username);
+    if (!isBorrower && !isLender) continue;
+    const direction = isBorrower ? 'OWE' : 'OWED';
+    const counterpartyUsername = isBorrower ? sanad.lenderUsername || null : sanad.borrowerUsername || null;
     const list = sanad.installments && sanad.installments.length ? sanad.installments : null;
     if (list) {
       list.forEach((inst, i) => {
@@ -3576,6 +3717,9 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
           dueDate: inst.dueDate,
           status: inst.status,
           receiptId: inst.receiptId || sanad.repaidReceiptId || null,
+          direction,
+          counterpartyUsername,
+          title: 'Sanad promise',
         });
       });
     } else {
@@ -3587,9 +3731,15 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
         dueDate: sanad.dueDate || null,
         status: sanad.status === 'repaid' ? 'paid' : 'pending',
         receiptId: sanad.repaidReceiptId || null,
+        direction,
+        counterpartyUsername,
+        title: 'Sanad promise',
       });
     }
-    if (sanad.status !== 'repaid') outstandingParts.push(String(sanadView(sanad).unpaidPi));
+    if (sanad.status !== 'repaid') {
+      if (direction === 'OWE') outstandingParts.push(String(sanadView(sanad).unpaidPi));
+      else receivableParts.push(String(sanadView(sanad).unpaidPi));
+    }
   }
   installments.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
   const pending = installments.filter((i) => i.status !== 'paid' && i.status !== 'covered');
@@ -3605,11 +3755,23 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
     g.count += 1;
     g.installments.push(inst);
   }
-  const groups = [...groupsByKey.values()].map((g) => ({
-    ...g,
-    outstandingPi: sumPiAmounts(g.installments.filter((i) => i.status !== 'paid' && i.status !== 'covered').map((i) => i.amountPi)),
-    nextDueDate: g.installments.find((i) => i.status !== 'paid' && i.status !== 'covered')?.dueDate || null,
-  }));
+  const groups = [...groupsByKey.values()].map((g) => {
+    const pendingG = g.installments.filter((i) => i.status !== 'paid' && i.status !== 'covered');
+    const first = g.installments[0] || {};
+    return {
+      ...g,
+      direction: first.direction || 'OWE',
+      counterpartyUsername: first.counterpartyUsername || null,
+      merchantId: first.merchantId || null,
+      mallId: first.mallId || null,
+      title: first.title || (g.source === 'sanad' ? 'Sanad promise' : 'Installment plan'),
+      paidCount: g.installments.filter((i) => i.status === 'paid' || i.status === 'covered').length,
+      outstandingPi: sumPiAmounts(pendingG.map((i) => i.amountPi)),
+      nextDueDate: pendingG[0]?.dueDate || null,
+    };
+  });
+  const owePending = pending.filter((i) => (i.direction || 'OWE') === 'OWE');
+  const owedPending = pending.filter((i) => i.direction === 'OWED');
   json(res, 200, {
     installments,
     groups,
@@ -3617,7 +3779,9 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
       count: installments.length,
       paidCount: installments.length - pending.length,
       outstandingPi: sumPiAmounts(outstandingParts),
-      nextDueDate: pending[0]?.dueDate || null,
+      receivablePi: sumPiAmounts(receivableParts),
+      nextDueDate: owePending[0]?.dueDate || null,
+      nextReceivableDate: owedPending[0]?.dueDate || null,
     },
   });
 });
@@ -6138,6 +6302,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
+  '.toml': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
 };
 
@@ -6167,7 +6332,10 @@ async function serveStatic(req, res, pathname) {
       // script, which is why script-src keeps 'unsafe-inline'; even so, a script
       // tag pointing at another host can no longer load or exfiltrate.
       'Content-Security-Policy':
-        "default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.minepi.com https://sdk.minepi.com; object-src 'none'; base-uri 'none'; form-action 'self'",
+        // frame-ancestors per Pi onboarding guide: only self + Pi hosts
+        // may embed us (Sandbox/Pi Browser); no X-Frame-Options header.
+        // connect-src includes socialchain.app for Pi SDK API calls.
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.minepi.com https://sdk.minepi.com https://socialchain.app; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com; object-src 'none'; base-uri 'none'; form-action 'self'",
       'Referrer-Policy': 'no-referrer',
       'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
     });
@@ -6217,6 +6385,24 @@ export const requestHandler = async (req, res) => {
     }
   });
 
+  // Pi token wallet-listing metadata (tokens.md): served as plain text from
+  // /.well-known/pi.toml so the Pi Server scan can verify code/issuer/name/
+  // desc/image. The issuer inside is a public G... address by design.
+  if (pathname === '/.well-known/pi.toml') {
+    try {
+      const data = await fs.readFile(path.join(PUBLIC_DIR, '.well-known', 'pi.toml'));
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(data);
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('pi.toml not configured\n');
+    }
+    return;
+  }
+
   // Pi proves domain ownership by fetching this exact file. It must be plain
   // text, byte-for-byte the key from the Developer Portal, and never cached.
   if (pathname === '/validation-key.txt') {
@@ -6255,6 +6441,16 @@ export const requestHandler = async (req, res) => {
     session = readSession(req);
   } catch {
     session = null; // a malformed cookie is not a session, not a 500 either
+  }
+  // Silent sliding renewal for authenticated API traffic (see
+  // maybeRenewSession): active Pioneers stay signed in; only explicit
+  // sign-out (or 8h of inactivity) ends a session.
+  if (session && pathname.startsWith('/api/') && pathname !== '/api/session') {
+    try {
+      maybeRenewSession(req, res, session);
+    } catch {
+      /* renewal must never break the request it rides on */
+    }
   }
 
   // Health is what a load balancer polls; limiting it would take a store down

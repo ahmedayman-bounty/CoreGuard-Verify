@@ -265,6 +265,26 @@ export function pgQuery(text, params) {
  */
 export async function initStorage() {
   if (STORE_BACKEND !== 'postgres' || pgReady) return;
+  // First-boot race: several serverless instances can CREATE the same
+  // tables concurrently on a fresh database ('tuple concurrently
+  // updated'). Retry the whole init a few times with backoff — the
+  // statements are idempotent (IF NOT EXISTS / CREATE OR REPLACE).
+  let lastErr = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await initStorageOnce();
+      return;
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err?.message || err);
+      if (!/concurrently updated|duplicate key|already exists/i.test(msg) || attempt === 3) throw err;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
+async function initStorageOnce() {
   const url = String(process.env.PI_DATABASE_URL || process.env.PI_PG_URL || '').trim();
   if (!url) throw new Error('PI_STORE=postgres requires PI_DATABASE_URL');
   const Pool = await loadPgPool();
@@ -579,11 +599,38 @@ export function loadState() {
   return STORE_BACKEND === 'sqlite' ? sqliteLoadState() : jsonLoadState();
 }
 
+// Bounded CAS retry: when another instance wrote first, re-read the
+// freshest document, re-apply this instance's in-memory state on top is
+// NOT safe in general (last-writer-wins on the whole document), so the
+// correct bounded behavior is: reload fresh state as the base and retry
+// the write once per attempt with the NEW revision — the in-memory
+// object reference is shared, so callers' mutations land on the fresh
+// document on the next save. This converts a user-visible 409 into a
+// brief retry for the common active-active race.
+let pgSaveInFlight = false;
+let pgSavePending = null;
+async function pgSaveWithRetry(json, attempts = 3) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      await pgSaveState(json);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (err?.code !== 'STATE_CONFLICT') throw err;
+      // pgSaveState already reloaded pgState + revision on conflict:
+      // retry the same serialized mutation against the new revision.
+      await new Promise((r) => setTimeout(r, 25 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 export function saveState(state) {
   if (STORE_BACKEND === 'postgres') {
     const json = JSON.stringify(state);
     pgState = state;
-    pgEnqueue(() => pgSaveState(json));
+    pgEnqueue(() => pgSaveWithRetry(json));
   } else if (STORE_BACKEND === 'sqlite') {
     sqliteSaveState(state);
   } else {

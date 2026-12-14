@@ -44,6 +44,13 @@ const PHASES = [
     desc: 'Eligibility is earned, not bought: merchants who financed customers directly (and did not take instant collection) at settled volume. Perks are real utility — lifetime fee discounts, partner-wall founding badge, marketplace access.',
   },
   {
+    status: 'active',
+    dot: '★',
+    when: 'Pi NEXT · if announced a winner',
+    title: 'Hackathon prize pledge (50 / 25 / 25)',
+    desc: '50% of any Pi NEXT prize goes to CoreGuard Global — our organization — as the first financing partner for loans and credit (or the pool itself if no licensed partner arrives first), 25% funds platform and smart-contract development under Pi core-team guidance toward becoming a core-supported Ecosystem application, and 25% rewards contributors, companies and integrations. Conditional on winning — announced only with winners.',
+  },
+  {
     status: '',
     dot: '·',
     when: '2028 · exploration',
@@ -184,6 +191,22 @@ export default function RoadmapPage() {
                 multi-source reference price, a capped Pi schedule, a portable repayment passport, and sealed
                 receipts for every tranche.
               </p>
+            </section>
+
+            <section className="card">
+              <div className="card-hd">
+                <h3>CoreGuard Global — the organization behind CoreGuard</h3>
+                <span className="pill pill-orange">FOLLOW</span>
+              </div>
+              <p className="card-sub">
+                CoreGuard Global builds and operates CoreGuard Verify: the BNPL rail, the verification engine, and
+                the planned Cube Energy (CUBE) ecosystem. Follow the organization for releases, partner
+                announcements, and hackathon updates.
+              </p>
+              <div className="flex flex-wrap" style={{ gap: 10, marginTop: 12 }}>
+                <a className="btn btn-primary" href="https://www.linkedin.com/company/coreguard-global" target="_blank" rel="noreferrer noopener">CoreGuard Global on LinkedIn</a>
+                <a className="btn" href="https://github.com/coreguard-global" target="_blank" rel="noreferrer noopener">GitHub organization</a>
+              </div>
             </section>
 
             <section className="card">

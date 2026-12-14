@@ -39,6 +39,22 @@ export default function PayPage() {
   const [showReplay, setShowReplay] = useState(false);
   const [replayNote, setReplayNote] = useState<React.ReactNode>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [gateDismissed, setGateDismissed] = useState(false);
+  // Eager config: the gate must know about the OAuth client id the moment
+  // it renders (it previously raced the boot effect and hid the browser
+  // fallback button, trapping users behind a hung SDK sign-in).
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const loaded = cfgRef.current ?? (await loadConfig());
+      if (!alive || !loaded) return;
+      cfgRef.current = loaded;
+      setCfg(loaded);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [paying, setPaying] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [unlocked, setUnlocked] = useState<{ title: string; kind: string; secret: string } | null>(null);
@@ -151,7 +167,7 @@ export default function PayPage() {
       // it is verified server-side against GET /v2/me before a session exists.
       const u = await signInWithPi({
         cfg: activeCfg,
-        scopes: ['username', 'payments', 'wallet_address'],
+        scopes: ['username', 'payments', 'wallet_address', 'in_app_notifications'],
         onIncomplete: onIncompletePayment,
       });
       applyUser(u);
@@ -433,11 +449,20 @@ export default function PayPage() {
 
   return (
     <PageChrome>
-      {booted && !user && (
+      {booted && !user && !gateDismissed && (
         <SignInGate
           signingIn={signingIn}
           showBrowserHint={cfg?.mode === 'live' && !piBridgeLikely()}
+          showOAuthOption={Boolean(cfg?.oauthClientId)}
           onSignIn={() => void signIn()}
+          onOAuthSignIn={() => {
+            try {
+              startOAuthSignIn(cfg?.oauthClientId as string);
+            } catch (err) {
+              toast(err instanceof Error ? err.message : 'Pi browser sign-in unavailable', 'error');
+            }
+          }}
+          onDismiss={() => setGateDismissed(true)}
         />
       )}
       <main id="main" className="page">
