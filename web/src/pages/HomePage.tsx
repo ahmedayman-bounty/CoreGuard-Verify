@@ -3,8 +3,82 @@
 
 import React, { useEffect, useState } from 'react';
 import { PageChrome, ModeChip } from '../components/Layout';
-import { PiCoin } from '../components/bits';
+import { HomePlanCard } from '../components/HomePlanCard';
 import { api } from '../lib/api';
+
+type Persona = 'buyer' | 'seller' | 'partner';
+
+interface PersonaView {
+  id: Persona;
+  label: string;
+  title: React.ReactNode;
+  lede: string;
+  primary: { href: string; label: string };
+  secondary: { href: string; label: string };
+}
+
+const PERSONAS: PersonaView[] = [
+  {
+    id: 'buyer',
+    label: 'I am buying',
+    title: (
+      <>
+        <span>Buy now.</span>
+        <br />
+        <span className="accent">Pay later. In Pi.</span>
+      </>
+    ),
+    lede: 'One checkout for every mall, merchant, app and factory. Your customer pays in Pi over time. You are designed to be paid at origination by a licensed partner. Every step is sealed in a receipt anyone can verify.',
+    primary: { href: '/bnpl.html', label: 'See how it works' },
+    secondary: { href: '/partner.html', label: 'Add it to your checkout' },
+  },
+  {
+    id: 'seller',
+    label: 'I am selling',
+    title: (
+      <>
+        <span>Get paid at origination.</span>
+        <br />
+        <span className="accent">Let them pay later.</span>
+      </>
+    ),
+    lede: 'Add one card at checkout. Your customer pays in Pi over time; a licensed partner is designed to pay you at origination. Every step carries a receipt you can check.',
+    primary: { href: '/partner.html', label: 'Add it to your checkout' },
+    secondary: { href: '/bnpl.html', label: 'See the buyer view' },
+  },
+  {
+    id: 'partner',
+    label: 'I am a partner',
+    title: (
+      <>
+        <span>One snippet.</span>
+        <br />
+        <span className="accent">One new rail.</span>
+      </>
+    ),
+    lede: 'Add CoreGuard BNPL to any app, mall or factory. White-label colours, English and Arabic, no keys in the widget, and settlement in Pi only.',
+    primary: { href: '/developers.html', label: 'Read the integration kit' },
+    secondary: { href: '/partner.html', label: 'Partner brief' },
+  },
+];
+
+const VIEWS: Array<{ t: string; s: string; persona: Persona }> = [
+  {
+    t: 'Pay in Pi, on a schedule you can see.',
+    s: 'Know your worst case before you sign. The plan shows the most Pi each tranche can ever cost.',
+    persona: 'buyer',
+  },
+  {
+    t: 'Designed to be paid at origination.',
+    s: 'When a licensed partner is live, it pays you; the collar reserve absorbs normal volatility, not you alone.',
+    persona: 'seller',
+  },
+  {
+    t: 'Add one snippet at checkout.',
+    s: 'No keys, no custody, no new checkout to build. The widget previews the plan; CoreGuard issues the binding one.',
+    persona: 'partner',
+  },
+];
 
 const FLOW: Array<{ t: string; s: string }> = [
   { t: 'Pioneer signs in with Pi', s: 'access token verified server-side against GET /v2/me' },
@@ -64,6 +138,8 @@ const COLLAR: Array<{ zone: string; buyer: string; seller: string }> = [
 
 export default function HomePage() {
   const [stats, setStats] = useState<Record<string, number | string> | null>(null);
+  const [persona, setPersona] = useState<Persona>('buyer');
+  const view = PERSONAS.find((p) => p.id === persona) || PERSONAS[0];
 
   useEffect(() => {
     let alive = true;
@@ -88,26 +164,37 @@ export default function HomePage() {
         <section className="hero">
           <div className="wrap hero-grid">
             <div>
+              <div className="hero-lockup" data-no-i18n>
+                <img src="/assets/brand/shield.png" alt="" width={28} height={30} />
+                <span>
+                  CoreGuard <em>Pi installments</em>
+                </span>
+              </div>
+              <div className="persona-switch" role="group" aria-label="Choose your point of view">
+                {PERSONAS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={p.id === persona ? 'active' : ''}
+                    aria-pressed={p.id === persona}
+                    onClick={() => setPersona(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
               <span className="eyebrow">
                 <span className="dot" />
-                BUY NOW, PAY LATER · IN PI <ModeChip prefix />
+                <span>BUY NOW, PAY LATER · IN PI</span> <ModeChip prefix />
               </span>
-              <h1 className="display">
-                Buy now.
-                <br />
-                <span className="accent">Pay later. In Pi.</span>
-              </h1>
-              <p className="lede">
-                One checkout for every mall, merchant, app and factory. Your customer pays in Pi over time. You are
-                designed to be paid at origination by a licensed partner. Every step is sealed in a receipt anyone
-                can verify.
-              </p>
+              <h1 className="display">{view.title}</h1>
+              <p className="lede">{view.lede}</p>
               <div className="hero-actions">
-                <a className="btn btn-primary btn-lg" href="/bnpl.html">
-                  See how it works
+                <a className="btn btn-primary btn-lg" href={view.primary.href}>
+                  {view.primary.label}
                 </a>
-                <a className="btn btn-ghost btn-lg" href="/partner.html">
-                  Add it to your checkout
+                <a className="btn btn-ghost btn-lg" href={view.secondary.href}>
+                  {view.secondary.label}
                 </a>
               </div>
               <p className="hero-note">
@@ -115,81 +202,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div
-              style={{
-                border: '1px solid rgba(255,138,0,0.4)',
-                borderRadius: 22,
-                padding: 22,
-                background: 'linear-gradient(180deg,#141c26,#0b0f14)',
-                boxShadow: '0 24px 60px -28px rgba(255,138,0,0.5)',
-                maxWidth: 430,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <img src="/assets/brand/shield.png" alt="" width={54} height={60} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 17, color: '#fff', letterSpacing: 0.3 }}>
-                    Core<span style={{ color: 'var(--orange)' }}>Guard</span>
-                  </div>
-                  <div
-                    style={{
-                      display: 'inline-block',
-                      marginTop: 4,
-                      fontFamily: 'var(--mono)',
-                      fontSize: 9.5,
-                      letterSpacing: '0.12em',
-                      color: 'var(--orange-hi)',
-                      border: '1px solid rgba(255,138,0,0.55)',
-                      borderRadius: 999,
-                      padding: '3px 9px',
-                    }}
-                  >
-                    BUY NOW, PAY LATER
-                  </div>
-                </div>
-              </div>
-              <div style={{ marginTop: 16, fontSize: 20, fontWeight: 800, color: '#fff', lineHeight: 1.25 }}>
-                Pay with Pi through CoreGuard
-              </div>
-              <div
-                style={{
-                  marginTop: 4,
-                  fontSize: 13,
-                  color: 'var(--muted)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <PiCoin size={18} />
-                <span>Installments in Pi only</span>
-              </div>
-              <div
-                style={{
-                  margin: '14px 0',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                  padding: '11px 13px',
-                  border: '1px solid var(--line)',
-                  borderRadius: 12,
-                  background: 'rgba(245,247,250,0.04)',
-                  fontSize: 13,
-                  color: 'var(--text)',
-                }}
-              >
-                <strong>4 payments</strong>
-                <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-                  up to 31.25 Pi per tranche · incl. service fee
-                </span>
-              </div>
-              <a className="btn btn-primary btn-block" href="/bnpl.html">
-                Get my installment plan
-              </a>
-              <p style={{ marginTop: 10, fontSize: 11, lineHeight: 1.5, color: 'var(--muted-2)' }}>
-                Preview only. The binding plan is issued inside CoreGuard after official Pi sign-in.
-              </p>
-            </div>
+            <HomePlanCard />
           </div>
         </section>
 
@@ -251,36 +264,22 @@ export default function HomePage() {
               <h2>One checkout. Three wins.</h2>
               <p>BNPL is not a loan bolted onto a shop. It is a payment rail with evidence at every step.</p>
             </div>
-            <div className="grid grid-3">
-              <div className="card">
-                <span className="pill pill-orange">BUYER</span>
-                <h3 className="mt-14" style={{ fontSize: 17 }}>
-                  Pay in Pi, on a schedule you can see.
-                </h3>
-                <p className="small muted mt-8">
-                  Know your worst case before you sign. The plan shows the most Pi each tranche can ever cost.
-                </p>
-              </div>
-              <div className="card">
-                <span className="pill pill-orange">SELLER</span>
-                <h3 className="mt-14" style={{ fontSize: 17 }}>
-                  Designed to be paid at origination.
-                </h3>
-                <p className="small muted mt-8">
-                  When a licensed partner is live, it pays you; the collar reserve absorbs normal volatility, not
-                  you alone.
-                </p>
-              </div>
-              <div className="card">
-                <span className="pill pill-orange">PARTNER</span>
-                <h3 className="mt-14" style={{ fontSize: 17 }}>
-                  Add one snippet at checkout.
-                </h3>
-                <p className="small muted mt-8">
-                  No keys, no custody, no new checkout to build. The widget previews the plan; CoreGuard issues
-                  the binding one.
-                </p>
-              </div>
+            <div className="grid grid-3 persona-cards">
+              {VIEWS.map((item) => (
+                <button
+                  type="button"
+                  key={item.persona}
+                  className={`card persona-card${item.persona === persona ? ' active' : ''}`}
+                  onClick={() => setPersona(item.persona)}
+                  aria-pressed={item.persona === persona}
+                >
+                  <span className="pill pill-orange">{item.persona.toUpperCase()}</span>
+                  <h3 className="mt-14" style={{ fontSize: 17 }}>
+                    {item.t}
+                  </h3>
+                  <p className="small muted mt-8">{item.s}</p>
+                </button>
+              ))}
             </div>
           </div>
         </section>

@@ -35,6 +35,7 @@ import { VERDICT, evaluateAuthorization, verifyExecution } from './policy.mjs';
 import { buildReceipt as buildReceiptRaw, verifyReceipt } from './receipts.mjs';
 import { canonical, canonicalV1 } from './canonical.mjs';
 import { createPiTransport } from './pi.mjs';
+import { findForeignLaneReceipt, laneMismatchMessage, lanePublic } from './pi-lane.mjs';
 import {
   authorizeCase as authorizeAssuranceCase,
   executeCase as executeAssuranceCase,
@@ -153,6 +154,9 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const pi = createPiTransport(process.env);
 const VERSION = '0.1.0';
+// Testnet and mainnet are separate deployments of this same code. The lane is
+// read once so every response, log line and guard agrees with the transport.
+const LANE = lanePublic(process.env);
 const ASSURANCE_PROTOCOL = 'cg-assurance/1';
 
 // Per-issuer receipt HMAC key (schema v2).
@@ -1219,7 +1223,7 @@ async function runAttack(id) {
     nonce: randomBytes(12).toString('hex'),
     issuedAt: new Date().toISOString(),
     expiresAt: new Date(now() + 10 * 60 * 1000).toISOString(),
-    network: 'testnet',
+    network: pi.network,
     mode: 'sandbox',
   };
   const paymentId = newId('pi_pay');
@@ -1327,14 +1331,14 @@ async function runAttack(id) {
       username: 'attack_lab',
       amountPi: invoice.amountPi,
       payee: labWallet,
-      network: 'testnet',
+      network: pi.network,
       mode: 'sandbox',
     },
     steps,
     checks: decision.checks,
     verdict: decision.verdict,
     reason: decision.reason,
-    network: 'testnet',
+    network: pi.network,
     mode: 'sandbox',
     key: receiptKey(),
   });
@@ -1609,6 +1613,9 @@ const publicConfig = () => ({
   version: VERSION,
   mode: pi.mode,
   network: pi.network,
+  lane: LANE.current,
+  lanes: { ...LANE },
+  laneGuard: LANE.guard,
   wallet: db().wallet,
   // Pi OAuth client_id is public by design (no secret) — enables the
   // Pi.signIn() flow in Pi Browser and ordinary browsers alike.
@@ -1681,6 +1688,7 @@ route('GET', '/api/health', async (req, res) => {
     ok: true,
     mode: pi.mode,
     network: pi.network,
+    lane: LANE.current,
     uptime: process.uptime(),
     version: VERSION,
     storage: {
@@ -6364,6 +6372,23 @@ if (!bootError) {
   }
 }
 
+// Lane isolation: a mainnet deployment must never serve testnet evidence (or
+// the reverse) as if it were its own. The check is additive and only fails on
+// a receipt that names a different known lane. Old lane-less records pass.
+if (!bootError && LANE.guard === 'ENFORCED') {
+  const foreign = findForeignLaneReceipt(allReceipts(), LANE.current);
+  if (foreign) {
+    const message = laneMismatchMessage({ lane: LANE.current, foreign });
+    bootError = new Error(message);
+    log('error', 'lane.mismatch', { lane: LANE.current, foreignNetwork: foreign.network, receiptId: foreign.receiptId });
+    console.error(`REFUSING TO START: ${message}`);
+    if (leaseTimer) clearInterval(leaseTimer);
+    await releaseLease(INSTANCE);
+    releaseDataLock();
+    if (isMainModule) process.exit(1);
+  }
+}
+
 // Only listen when run directly (`node server/index.mjs`). When imported
 // (e.g. the Vercel serverless entry in api/), the same requestHandler
 // serves requests without binding a port.
@@ -6385,12 +6410,13 @@ if (isMainModule && !bootError) server.listen(PORT, HOST, () => {
     port: PORT,
     mode: pi.mode,
     network: pi.network,
+    lane: LANE.current,
     piar1: PIAR1_ENABLED,
     storage: STORE_BACKEND,
     instance: INSTANCE,
     webhookDispatchMs: WEBHOOK_DISPATCH_MS,
   });
-  console.log(`CoreGuard Pi Verify v${VERSION} — http://${HOST}:${PORT}  mode=${pi.mode} network=${pi.network}`);
+  console.log(`CoreGuard Pi Verify v${VERSION} — http://${HOST}:${PORT}  mode=${pi.mode} network=${pi.network} lane=${LANE.current} guard=${LANE.guard}`);
   if (pi.mode === 'sandbox') {
     console.log('SANDBOX: no Pi credentials detected. Set PI_API_KEY (and PI_NETWORK) to use the live Platform API.');
   }

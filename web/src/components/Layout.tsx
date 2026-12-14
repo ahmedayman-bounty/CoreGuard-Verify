@@ -1,31 +1,15 @@
 /* Site chrome: header, footers, toasts, config context, mode chip. */
 
-import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { loadConfig } from '../lib/session';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { currentLang, onLangChange, setLang, type Lang } from '../lib/i18n';
-import type { PublicConfig } from '../lib/types';
+import { ConfigProvider, useConfig } from '../lib/config';
+import { formatUptime, useLaneHealth } from '../lib/lane';
+import { CommandDesk, LaneRail, MobileDock, ProductMega, PRODUCT_GROUPS } from './AppChrome';
 import type { ToastDetail } from '../lib/api';
 
-const ConfigContext = createContext<PublicConfig | null>(null);
-
-export function useConfig(): PublicConfig | null {
-  return useContext(ConfigContext);
-}
-
-export function ConfigProvider({ children }: { children: React.ReactNode }) {
-  const [cfg, setCfg] = useState<PublicConfig | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadConfig().then((c) => {
-      if (alive) setCfg(c);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return <ConfigContext.Provider value={cfg}>{children}</ConfigContext.Provider>;
-}
+// Re-exported so every existing page import keeps working.
+export { ConfigProvider, useConfig };
 
 export function ModeChip({ prefix }: { prefix?: boolean }) {
   const cfg = useConfig();
@@ -63,16 +47,11 @@ const GUARANTEE_LINKS: NavLink[] = [
 ];
 
 const MORE_LINKS: NavLink[] = [
-  { href: '/store.html', label: 'Pioneer store' },
-  { href: '/circle.html', label: 'Savings circles' },
-  { href: '/charity.html', label: 'Charity box' },
-  { href: '/merchant.html', label: 'Merchant hub' },
-  { href: '/integrate.html', label: 'Connect / llms.txt', note: 'For apps, partners and AI agents' },
+  { href: '/docs.html', label: 'Docs' },
   { href: '/developers.html', label: 'Developers' },
-  { href: '/partner.html', label: 'Partners' },
+  { href: '/integrate.html', label: 'Connect / llms.txt', note: 'For apps, partners and AI agents' },
   { href: '/roadmap.html', label: 'Roadmap' },
   { href: '/brand.html', label: 'Brand identity' },
-  { href: '/docs.html', label: 'Docs' },
   { href: '/profile.html', label: 'Trust profile' },
 ];
 
@@ -140,6 +119,14 @@ const LANG_OPTIONS: Array<{ code: Lang; native: string; short: string }> = [
   { code: 'id', native: 'Bahasa Indonesia', short: 'ID' },
   { code: 'hi', native: 'हिन्दी', short: 'HI' },
 ];
+
+/**
+ * Share of the English source that this locale actually translates.
+ * Arabic is the reference dictionary (793 keys at the time of writing).
+ * A language below 90% is marked Beta in the menu: the rest falls back to
+ * English by design, and the menu says so instead of pretending otherwise.
+ */
+const COVERAGE: Record<Lang, number> = { en: 100, ar: 100, fr: 11, es: 10, pt: 10, id: 10, hi: 10 };
 
 export function LangSwitch() {
   const [lang, setLangState] = useState(currentLang);
@@ -218,6 +205,9 @@ export function LangSwitch() {
           <path d="M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z" />
         </svg>
         <span lang={lang}>{current.native}</span>
+        <span className={`lang-btn-meter${COVERAGE[current.code] < 90 ? ' beta' : ''}`} aria-hidden="true">
+          {COVERAGE[current.code]}%
+        </span>
         <span className="lang-caret" aria-hidden="true">
           ▾
         </span>
@@ -242,7 +232,12 @@ export function LangSwitch() {
               onClick={() => pick(l.code)}
             >
               <span className="lang-option-name">{l.native}</span>
-              <span className="lang-option-code">{l.code === 'ar' ? 'AR · RTL' : l.short}</span>
+              <span className={`lang-option-code${COVERAGE[l.code] < 90 ? ' beta' : ''}`}>
+                {l.short} · {COVERAGE[l.code]}%{COVERAGE[l.code] < 90 ? ' · BETA' : ''}
+              </span>
+              <span className="lang-meter" aria-hidden="true">
+                <i style={{ width: `${COVERAGE[l.code]}%` }} />
+              </span>
               {l.code === lang && (
                 <span className="lang-option-check" aria-hidden="true">
                   ✓
@@ -250,6 +245,9 @@ export function LangSwitch() {
               )}
             </button>
           ))}
+          <p className="lang-note">
+            Coverage is measured against the Arabic dictionary. A Beta language falls back to English for the rest.
+          </p>
         </div>
       )}
     </div>
@@ -280,7 +278,10 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
     };
   }, []);
   const [mobile, setMobile] = useState(false);
-  const more = isAdmin ? [...MORE_LINKS, { href: '/admin.html', label: 'Admin' }] : [...MORE_LINKS];
+  const cfg = useConfig();
+  const more = isAdmin
+    ? [...MORE_LINKS, { href: '/admin.html', label: 'Admin' }]
+    : [...MORE_LINKS];
   for (const extra of extraLinks) {
     const at = more.findIndex((l) => l.href === extra.href);
     if (at >= 0) more[at] = extra;
@@ -291,18 +292,15 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
     <header className="nav">
       <div className="wrap nav-in">
         <BrandMark />
-        <span className="nav-badge" aria-hidden="true">
-          <span /> Pi installments · testnet
-        </span>
         <nav className="nav-main" aria-label="Main">
           {PRIMARY_LINKS.map((l) => (
             <a key={l.href} href={l.href} {...(isActive(l.href) ? { className: 'active', 'aria-current': 'page' as const } : {})}>
               {l.label}
             </a>
           ))}
+          <ProductMega isAdmin={isAdmin} />
           <NavMenu label="Guarantees" links={GUARANTEE_LINKS} />
           <a href="/how-it-works.html#partners">Partners</a>
-          <NavMenu label="More" links={more} />
         </nav>
         <div className="nav-actions">
           <LangSwitch />
@@ -343,6 +341,18 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
               </a>
             ))}
           </div>
+          {PRODUCT_GROUPS.map((group) => (
+            <React.Fragment key={group.id}>
+              <div className="nav-mobile-label">{group.label}</div>
+              <div className="nav-mobile-group">
+                {group.items.map((item) => (
+                  <a key={item.name} href={item.href} onClick={() => setMobile(false)}>
+                    {item.name} · {item.note}
+                  </a>
+                ))}
+              </div>
+            </React.Fragment>
+          ))}
           <div className="nav-mobile-label">More</div>
           <div className="nav-mobile-group">
             {more.map((l) => (
@@ -360,12 +370,27 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
   );
 }
 
+/** One lane, one truth: read from config and health, never hard-coded. */
+function FooterLane() {
+  const cfg = useConfig();
+  const health = useLaneHealth();
+  const lane = String(cfg?.lane || cfg?.network || '').toLowerCase();
+  const label = lane === 'mainnet' ? 'mainnet' : lane === 'testnet' ? 'testnet' : 'lane';
+  return (
+    <span className="footer-lane">
+      <span className={`lane-dot${health?.ok ? ' ok' : ''}`} aria-hidden="true" />
+      {label} · {String(cfg?.mode || '—')} · v{String(cfg?.version || '—')}
+    </span>
+  );
+}
+
 export function FooterBase() {
   return (
     <footer className="footer">
       <div className="wrap">
         <div className="footer-base">
           <span>© 2026 CoreGuard Global · MIT code · Protected brand</span>
+          <FooterLane />
           <span>VERIFIED ≠ SAFE · UNKNOWN ≠ success</span>
         </div>
       </div>
@@ -373,10 +398,32 @@ export function FooterBase() {
   );
 }
 
+/**
+ * Footer as a control room. The top strip is live state, not decoration:
+ * lane, health, evidence count, uptime and the data guard. The link columns
+ * below stay short, because the product menu already carries the catalogue.
+ */
 export function FooterFull() {
+  const cfg = useConfig();
+  const health = useLaneHealth();
+  const lane = String(cfg?.lane || cfg?.network || '').toLowerCase();
+  const label = lane === 'mainnet' ? 'mainnet' : lane === 'testnet' ? 'testnet' : 'lane';
+  const guard = String(cfg?.laneGuard || '');
   return (
     <footer className="footer">
       <div className="wrap">
+        <div className="footer-status" role="status" aria-label="System status">
+          <span className={`footer-status-item lane ${lane}`}>
+            <span className={`lane-dot${health?.ok ? ' ok' : ''}`} aria-hidden="true" />
+            {label}
+          </span>
+          <span className="footer-status-item">{String(cfg?.mode || '—')}</span>
+          <span className="footer-status-item">{health?.receipts ?? '—'} receipts</span>
+          <span className="footer-status-item">up {formatUptime(health?.uptime)}</span>
+          <span className="footer-status-item">guard {guard || '—'}</span>
+          <span className="footer-status-item grow">v{String(cfg?.version || '—')}</span>
+          <span className="footer-status-item mono">VERIFIED ≠ SAFE</span>
+        </div>
         <div className="footer-cta">
           <div>
             <strong>Installments, without leaving Pi.</strong>
@@ -397,7 +444,7 @@ export function FooterFull() {
             <p className="tagline">Verify · Protect · Empower. Execution integrity for a smarter onchain future.</p>
             <div className="footer-badges">
               <span>Pi only</span>
-              <span>Testnet</span>
+              <span>{label}</span>
               <span>MIT</span>
             </div>
           </div>
@@ -410,25 +457,20 @@ export function FooterFull() {
             <a href="/charity.html">Charity box</a>
           </div>
           <div>
-            <h4>Guarantees</h4>
-            <a href="/how-it-works.html#guarantees">Repayment shield</a>
-            <a href="/sanad.html">Sanad promises</a>
+            <h4>Trust</h4>
             <a href="/verify.html">Verify receipts</a>
+            <a href="/sanad.html">Sanad promises</a>
             <a href="/profile.html">Trust profile</a>
             <a href="/attack.html">Attack lab</a>
-          </div>
-          <div>
-            <h4>Partners</h4>
-            <a href="/how-it-works.html#partners">Partner gateway</a>
-            <a href="/partner.html">Apply as partner</a>
-            <a href="/merchant.html">Merchant hub</a>
-            <a href="/developers.html">Integration kit</a>
-            <a href="/roadmap.html">Roadmap</a>
             <a href="/brand.html">Brand identity</a>
           </div>
           <div>
-            <h4>Company</h4>
+            <h4>Build &amp; company</h4>
+            <a href="/partner.html">Partner gateway</a>
+            <a href="/merchant.html">Merchant hub</a>
+            <a href="/developers.html">Integration kit</a>
             <a href="/docs.html">Docs</a>
+            <a href="/roadmap.html">Roadmap</a>
             <a href="/privacy.html">Privacy</a>
             <a href="/terms.html">Terms</a>
             <a href="https://minepi.com/pi-next" target="_blank" rel="noreferrer noopener">
@@ -516,52 +558,45 @@ export function PageChrome({
   footer?: 'base' | 'full' | 'line' | 'none';
   extraLinks?: Array<{ href: string; label: string }>;
 }) {
-  const [splash, setSplash] = useState(true);
+  // The brand splash is a first-visit moment, not a toll on every click.
+  // Within one session it plays once; after that a page opens immediately.
+  // The static shell still shows it before React mounts, so there is no flash.
+  const [splash, setSplash] = useState(() => {
+    try {
+      return sessionStorage.getItem('cg_splash_seen') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setLeaving(true), 620);
-    const t2 = setTimeout(() => setSplash(false), 980);
+    if (!splash) return;
+    try {
+      sessionStorage.setItem('cg_splash_seen', '1');
+    } catch {
+      /* private mode: the splash still plays, it just is not remembered */
+    }
+    const t1 = setTimeout(() => setLeaving(true), 240);
+    const t2 = setTimeout(() => setSplash(false), 520);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, []);
-
-  // Internal navigations get the branded transition: intercept plain
-  // same-origin anchor clicks (never modified/middle clicks, downloads,
-  // new-tab links, or in-page anchors), show the splash, then navigate.
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-      if (!a) return;
-      const href = a.getAttribute('href') || '';
-      if (!href.startsWith('/') || href.startsWith('//') || href.startsWith('/#')) return;
-      if (a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
-      const url = new URL(a.href);
-      if (url.origin !== location.origin) return;
-      if (url.pathname === location.pathname && url.hash) return;
-      e.preventDefault();
-      setSplash(true);
-      setLeaving(false);
-      setTimeout(() => {
-        location.href = url.pathname + url.search + url.hash;
-      }, 460);
-    };
-    document.addEventListener('click', onClick);
-    return () => document.removeEventListener('click', onClick);
-  }, []);
+  }, [splash]);
 
   return (
     <ConfigProvider>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
+      <LaneRail />
       <Header extraLinks={extraLinks} />
       {children}
       {footer === 'base' && <FooterBase />}
       {footer === 'full' && <FooterFull />}
+      <CommandDesk />
+      <MobileDock />
       <ToastHost />
       <Splash visible={splash} leaving={leaving} />
     </ConfigProvider>

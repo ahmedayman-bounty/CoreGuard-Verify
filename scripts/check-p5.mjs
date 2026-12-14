@@ -57,7 +57,11 @@ const PAGE_SOURCE = {
 // mobile panel and CTA) and the organised footer; it ships on every page.
 // The branded roadmap page's 42 Arabic dictionary entries ride the same
 // shared i18n chunk; the 400KB ceiling already covers both additions.
-const BUDGET = { html: 24 * 1024, css: 36 * 1024, js: 330 * 1024, page: 400 * 1024 };
+// Raised the CSS ceiling 36 -> 56KB (2026-12) for the app chrome: lane rail
+// and status panel, product mega-menu, command desk, mobile dock, footer
+// control room, Living Plan and the Receipt Passport. Measured 51.8KB; the
+// page ceiling still passes at 345.7KB of 400KB on the heaviest page.
+const BUDGET = { html: 24 * 1024, css: 56 * 1024, js: 330 * 1024, page: 400 * 1024 };
 
 // Identifiers, endpoints, status vocabulary and version strings stay in English on
 // purpose: translating `PI_APP_WALLET` or `/api/intents` would make the docs wrong.

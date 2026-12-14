@@ -3944,7 +3944,7 @@ const main = async () => {
     const bnplSource = readFileSync(join(ROOT, 'web/src/pages/BnplPage.tsx'), 'utf8');
     ok(
       'the BNPL demo page mounts the branded widget with the live price path',
-      bnplSource.includes('cg-bnpl-widget.js') && bnplSource.includes('mountBnpl') && bnplSource.includes('One checkout.') && bnplSource.includes('See the plan before you commit'),
+      bnplSource.includes('cg-bnpl-widget.js') && bnplSource.includes('mountBnpl') && bnplSource.includes('One checkout.') && bnplSource.includes('The same plan, inside the card'),
       'see web/src/pages/BnplPage.tsx'
     );
   }

@@ -3,8 +3,10 @@
 Source: Pi docs — `developers.minepi.com/docs/build-first-app/PiNet`, `.../RegisterApp`, and the
 Developer Portal checklist. Requirements below are restated, not invented.
 
-**Status in this repo:** hosting side implemented and tested · subdomain registration pending in the
-Pi Developer Portal (only inside Pi Browser). No PiNet URL is claimed.
+**Status in this repo:** hosting side implemented and tested. Registration and the PiNet subdomain
+are portal states, not repository facts: the server reports only what its environment declares
+(`PI_PINET_SUBDOMAIN`, `PI_VALIDATION_KEY`). No PiNet URL is claimed here, and a registered app is
+not the same as an issued subdomain.
 
 ## What PiNet is
 

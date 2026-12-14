@@ -104,6 +104,22 @@ jobs:
         if: failure()
         run: cat /tmp/cg-server.log || true
 
+  # One repository, two Pi apps. This job starts the same code as a testnet
+  # process and as a mainnet process, then proves that a mainnet data directory
+  # holding testnet evidence is refused at boot. No credentials, no network.
+  lanes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Testnet lane, mainnet lane, and the mixed-evidence guard
+        run: node scripts/verify-lanes.mjs
+
   # The PIAR/1 authorization module is independent of the server above: its own
   # package.json, its own zero-dependency suite, its own claim guard. It never
   # touches the network in this job.

@@ -15,6 +15,15 @@ export interface PublicConfig {
   oauthClientId?: string | null;
   mode: string;
   network: string;
+  lane?: string;
+  laneGuard?: string;
+  lanes?: {
+    current?: string;
+    testnet?: string | null;
+    mainnet?: string | null;
+    other?: string;
+    guard?: string;
+  };
   wallet?: string;
   capabilities?: Record<string, string>;
   pinet?: {

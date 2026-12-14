@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PageChrome } from '../components/Layout';
 import { ChecksTable, Pill } from '../components/bits';
+import { ReceiptPassport } from '../components/ReceiptPassport';
 import { api, fmtPi, shortId, timeAgo, toast } from '../lib/api';
 import type { Check, Receipt } from '../lib/types';
 
@@ -33,6 +34,7 @@ interface AuthorizationBlock {
 }
 
 interface StoredReceipt {
+  receipt?: Receipt;
   authorization?: AuthorizationBlock;
   linkStep?: { seq: number; payload?: { receiptDigest?: string } } | null;
   authorizationEvidenceId?: string;
@@ -50,6 +52,7 @@ export default function VerifyPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [stored, setStored] = useState<StoredReceipt | null>(null);
+  const [fullReceipt, setFullReceipt] = useState<Receipt | null>(null);
   const [authVerdict, setAuthVerdict] = useState<{ decision?: string; code?: string; checks?: unknown[] } | null>(null);
   const [authFailure, setAuthFailure] = useState<string | null>(null);
   const [recent, setRecent] = useState<Array<Record<string, unknown>> | null>(null);
@@ -84,6 +87,7 @@ export default function VerifyPage() {
       }
       if (!isCurrent()) return;
       setStored(storedReceipt);
+      setFullReceipt((payload.receipt as Receipt | undefined) || storedReceipt?.receipt || null);
       setAuthVerdict(null);
       setAuthFailure(null);
       if (storedReceipt?.authorization?.receipt) {
@@ -103,6 +107,7 @@ export default function VerifyPage() {
       setState('error');
       setError(message);
       setResult(null);
+      setFullReceipt(null);
       toast(message, 'error');
     } finally {
       if (isCurrent()) setBusy(false);
@@ -173,6 +178,7 @@ export default function VerifyPage() {
           {meta.label}
         </p>
       )}
+      {fullReceipt && <ReceiptPassport receipt={fullReceipt} status={result.status} />}
       <ChecksTable checks={result.checks} />
       <hr className="hr" />
       <p className="tiny dim">

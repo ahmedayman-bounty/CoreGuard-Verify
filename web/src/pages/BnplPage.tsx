@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { PageChrome } from '../components/Layout';
+import { LivingPlan } from '../components/LivingPlan';
 import { currentLang, onLangChange } from '../lib/i18n';
 
 const STEPS: Array<{ t: string; s: string }> = [
@@ -114,8 +115,6 @@ function PqSeal() {
 }
 
 export default function BnplPage() {
-  const [amount, setAmount] = useState('100');
-  const [tranches, setTranches] = useState('4');
   const [lang, setLangState] = useState(currentLang);
   const [livePrice, setLivePrice] = useState<{ priceUsd: string; source: string; sourcesUsed: string[] } | null>(null);
 
@@ -162,8 +161,8 @@ export default function BnplPage() {
         if (!alive) return;
         const result = win.CoreGuardBNPL.mountBnpl({
           element: '#bnpl-demo-slot',
-          amountUsd: amount,
-          tranches: Number(tranches),
+          amountUsd: '100',
+          tranches: 4,
           referencePriceUsd: '1',
           lang: lang === 'ar' ? 'ar' : 'en',
           endpoint: window.location.origin,
@@ -189,7 +188,7 @@ export default function BnplPage() {
     return () => {
       alive = false;
     };
-  }, [amount, tranches, lang]);
+  }, [lang]);
 
   return (
     <PageChrome footer="full">
@@ -198,7 +197,7 @@ export default function BnplPage() {
           <div className="wrap" style={{ textAlign: 'center' }}>
             <span className="eyebrow" style={{ justifyContent: 'center' }}>
               <span className="dot" />
-              BUY NOW, PAY LATER · IN PI
+              <span>BUY NOW, PAY LATER · IN PI</span>
             </span>
             <h1 className="display" style={{ fontSize: 'clamp(34px,6vw,64px)' }}>
               One checkout.
@@ -248,35 +247,21 @@ export default function BnplPage() {
 
         <section className="section" id="try" style={{ paddingTop: 10 }}>
           <div className="wrap">
+            <LivingPlan />
+          </div>
+        </section>
+
+        <section className="section" style={{ paddingTop: 0 }}>
+          <div className="wrap">
             <div className="section-hd" style={{ textAlign: 'center' }}>
-              <h2>See the plan before you commit</h2>
-              <p>The preview uses the same collar math as the server. The binding plan is issued after Pi sign-in.</p>
+              <h2>The same plan, inside the card</h2>
+              <p>
+                This is the embeddable widget a merchant adds at checkout. It calls the same plan function as the
+                server, so the numbers cannot drift. The binding plan is issued after Pi sign-in.
+              </p>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center' }}>
-                <label className="small muted" htmlFor="bnpl-amount">
-                  Amount (USD)
-                  <input
-                    id="bnpl-amount"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    style={{ width: 110, marginInlineStart: 6 }}
-                  />
-                </label>
-                <label className="small muted" htmlFor="bnpl-tranches">
-                  Payments
-                  <select id="bnpl-tranches" value={tranches} onChange={(e) => setTranches(e.target.value)} style={{ marginInlineStart: 6 }}>
-                    <option value="2">2</option>
-                    <option value="4">4</option>
-                    <option value="6">6</option>
-                    <option value="12">12</option>
-                  </select>
-                </label>
-              </div>
-              <div id="bnpl-demo-slot" key={`${amount}-${tranches}-${lang}`} />
+              <div id="bnpl-demo-slot" key={`demo-${lang}`} />
               <p className="small muted" style={{ marginTop: 0, textAlign: 'center' }}>
                 Preview at a $1.00 reference price. The binding plan uses the live multi-source median.
               </p>

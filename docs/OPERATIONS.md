@@ -54,11 +54,34 @@ row exists because the code reads it.
 | `PI_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `PI_LOG_REQUESTS` | `1` | `0` stops per-request log lines |
 | `PI_PINET_SUBDOMAIN` | *(unset)* | PiNet subdomain, published at `/api/pinet` |
+| `PI_TESTNET_URL` | *(unset)* | the testnet deployment origin, shown as a link in the lane rail |
+| `PI_MAINNET_URL` | *(unset)* | the mainnet deployment origin, shown as a link in the lane rail |
+| `PI_ALLOW_MIXED_LANE` | `0` | `1` starts a lane even when its data directory holds the other lane's evidence; the bypass is published as `laneGuard: BYPASSED` |
 | `PI_APP_DOMAIN` | *(unset)* | verified app domain |
 | `PI_VALIDATION_KEY` | *(unset)* | served byte-for-byte at `/validation-key.txt` |
 
 A short `PI_SESSION_SECRET`/`PI_RECEIPT_SECRET` or an unreadable issuer key
 **stops the process at boot**. The server never starts with a weakened secret.
+
+## Two lanes, one repository
+
+The testnet app and the mainnet app run the same code as two deployments. The
+lane is `PI_NETWORK`; it is fixed per deployment, exactly as Pi fixes a network
+per registered app. What keeps them apart:
+
+- **separate `PI_DATA_DIR`** (or separate Postgres database) per lane;
+- **a boot guard**: a process whose receipts name a known other lane refuses to
+  start (`REFUSING TO START: ... testnet evidence ...`). Receipts that name no
+  lane are left alone; the guard never invents evidence;
+- **`/api/config`** publishes `lane`, `lanes` and `laneGuard`, so the UI can
+  never hard-code `testnet` on a mainnet deployment;
+- **`node scripts/verify-lanes.mjs`** boots both lanes in temp directories and
+  checks the guard, including the explicit bypass.
+
+The guard proves separation of evidence, not of keys: each deployment still
+needs its own `PI_API_KEY`, wallet and secrets. The other lane is a link in the
+rail (`PI_TESTNET_URL` / `PI_MAINNET_URL`), never a server-to-server probe, so a
+visitor is not measured across deployments they did not choose.
 
 ## Webhooks
 
