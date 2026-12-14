@@ -108,6 +108,10 @@ export const CORE_KEYS: readonly string[] = [
 
   // Receipt passport
   'Receipt passport',
+  'Scan to verify',
+  'QR code for the verify link',
+  'Verify link',
+  'Point a phone camera at the code. The link opens the independent verifier.',
   'Amount',
   'Invoice',
   'Payment',

@@ -2,7 +2,7 @@
   "name": "coreguard-pi-verify",
   "version": "0.1.0",
   "private": true,
-  "description": "CoreGuard Pi Verify \u2014 verifiable execution receipts for Pi Network payments",
+  "description": "CoreGuard Pi Verify — verifiable execution receipts for Pi Network payments",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -61,11 +61,13 @@
     "sync:llms": "node scripts/build-llms.mjs",
     "check:llms": "node scripts/build-llms.mjs --check",
     "build:web": "npm run sync:bnpl-plan && npm run sync:llms && npm run clean:web && tsc --noEmit -p web/tsconfig.json && vite build --config web/vite.config.ts",
-    "dev:web": "npm run sync:bnpl-plan && vite --config web/vite.config.ts"
+    "dev:web": "npm run sync:bnpl-plan && vite --config web/vite.config.ts",
+    "shot:browserless": "node --env-file-if-exists=.env.local scripts/browserless-shot.mjs"
   },
   "license": "MIT",
   "dependencies": {
     "pg": "^8.23.1",
+    "qrcode-generator": "^1.4.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -76,6 +78,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "bip39": "^3.1.2",
     "ed25519-hd-key": "^2.0.0",
+    "playwright": "1.66.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.6"
   }

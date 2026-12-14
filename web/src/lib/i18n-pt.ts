@@ -196,6 +196,11 @@ export const PT: Record<string, string> = {
   'Could not draw the plan card — copy the link instead':
     'Não foi possível desenhar o cartão do plano — copie o link',
   'Receipt passport': 'Passaporte do recibo',
+  'Scan to verify': 'Escaneie para verificar',
+  'QR code for the verify link': 'Código QR do link de verificação',
+  'Verify link': 'Link de verificação',
+  'Point a phone camera at the code. The link opens the independent verifier.':
+    'Aponte a câmera do celular para o código. O link abre o verificador independente.',
   Amount: 'Valor',
   Invoice: 'Fatura',
   Payment: 'Pagamento',

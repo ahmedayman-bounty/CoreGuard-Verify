@@ -1398,6 +1398,10 @@ export const AR: Record<string, string> = {
   'Could not draw the plan card — copy the link instead': 'تعذّر رسم كارت الخطة — انسخ الرابط بدلًا منه',
   /* receipt passport */
   'Receipt passport': 'جواز الإيصال',
+  'Scan to verify': 'امسح للتحقق',
+  'QR code for the verify link': 'رمز QR لرابط التحقق',
+  'Verify link': 'رابط التحقق',
+  'Point a phone camera at the code. The link opens the independent verifier.': 'وجّه كاميرا الهاتف إلى الرمز. الرابط يفتح المدقق المستقل.',
   Amount: 'المبلغ',
   Invoice: 'الفاتورة',
   Payment: 'الدفع',

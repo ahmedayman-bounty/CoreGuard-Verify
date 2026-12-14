@@ -5,7 +5,8 @@
  * badge of safety; the verifier above decides VALID / TAMPERED / INCOMPLETE.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import qrcode from 'qrcode-generator';
 import { copyText, fmtPi, shortId, toast } from '../lib/api';
 import type { Receipt } from '../lib/types';
 
@@ -24,6 +25,45 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Encode the verify link once. Medium correction keeps the code readable at
+ *  the small size the passport uses, and the link is short enough for it. */
+function makeQr(value: string) {
+  const qr = qrcode(0, 'M');
+  qr.addData(value);
+  qr.make();
+  return qr;
+}
+
+function QrCode({ value, size = 132, label }: { value: string; size?: number; label: string }) {
+  const qr = useMemo(() => makeQr(value), [value]);
+  const count = qr.getModuleCount();
+  const path = useMemo(() => {
+    let d = '';
+    for (let row = 0; row < count; row += 1) {
+      for (let col = 0; col < count; col += 1) {
+        if (qr.isDark(row, col)) d += `M${col} ${row}h1v1h-1z`;
+      }
+    }
+    return d;
+  }, [qr, count]);
+  return (
+    <div className="passport-qr" style={{ width: size }}>
+      <svg
+        viewBox={`-4 -4 ${count + 8} ${count + 8}`}
+        width={size}
+        height={size}
+        role="img"
+        aria-label={label}
+        shapeRendering="crispEdges"
+      >
+        <rect x={-4} y={-4} width={count + 8} height={count + 8} fill="#ffffff" />
+        <path d={path} fill="#0b0f14" />
+      </svg>
+      <span>Scan to verify</span>
+    </div>
+  );
+}
+
 export function ReceiptPassport({
   receipt,
   status,
@@ -37,6 +77,7 @@ export function ReceiptPassport({
   const issued = String(receipt.issuedAt || receipt.subject?.issuedAt || '').slice(0, 19).replace('T', ' ');
   const amount = fmtPi(receipt.subject?.amountPi);
   const link = `${location.origin}/verify.html?id=${encodeURIComponent(receipt.receiptId)}`;
+  const qr = useMemo(() => makeQr(link), [link]);
 
   const downloadJson = useCallback(() => {
     try {
@@ -61,26 +102,26 @@ export function ReceiptPassport({
     try {
       const canvas = document.createElement('canvas');
       canvas.width = 1080;
-      canvas.height = 1350;
+      canvas.height = 1480;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('canvas unavailable');
 
-      const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
+      const bg = ctx.createLinearGradient(0, 0, 1080, 1480);
       bg.addColorStop(0, '#141c26');
       bg.addColorStop(0.6, '#0b0f14');
       bg.addColorStop(1, '#171006');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 1080, 1350);
+      ctx.fillRect(0, 0, 1080, 1480);
 
       const glow = ctx.createRadialGradient(1000, 80, 20, 1000, 80, 700);
       glow.addColorStop(0, 'rgba(255,138,0,0.28)');
       glow.addColorStop(1, 'rgba(255,138,0,0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, 1080, 1350);
+      ctx.fillRect(0, 0, 1080, 1480);
 
       // Perforated stub.
       ctx.fillStyle = 'rgba(255,138,0,0.10)';
-      ctx.fillRect(0, 0, 54, 1350);
+      ctx.fillRect(0, 0, 54, 1480);
       ctx.fillStyle = '#ff8a00';
       for (let y = 24; y < 1330; y += 34) {
         ctx.beginPath();
@@ -145,12 +186,37 @@ export function ReceiptPassport({
       ctx.fillStyle = '#93a1b4';
       ctx.font = '400 19px Inter, system-ui, sans-serif';
       ctx.fillText('Check it yourself. This image is a summary, not the proof.', 112, 1178);
+
+      // QR of the verify link, with a quiet zone so phone cameras lock on.
+      const qrSize = 200;
+      const qrCount = qr.getModuleCount();
+      const cell = qrSize / (qrCount + 8);
+      const qrPad = cell * 4;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(112, 1204, qrSize, qrSize, 10);
+      ctx.fill();
+      ctx.fillStyle = '#0b0f14';
+      for (let row = 0; row < qrCount; row += 1) {
+        for (let col = 0; col < qrCount; col += 1) {
+          if (qr.isDark(row, col)) {
+            ctx.fillRect(112 + qrPad + col * cell, 1204 + qrPad + row * cell, Math.ceil(cell), Math.ceil(cell));
+          }
+        }
+      }
+      ctx.fillStyle = '#f5f7fa';
+      ctx.font = '700 26px Sora, Inter, system-ui, sans-serif';
+      ctx.fillText('Scan to verify', 328, 1252);
       ctx.fillStyle = '#ff8a00';
-      ctx.font = '600 20px Inter, system-ui, sans-serif';
-      ctx.fillText(link.replace(/^https?:\/\//, ''), 112, 1216);
+      ctx.font = '600 18px ui-monospace, Menlo, monospace';
+      const shown = link.replace(/^https?:\/\//, '');
+      ctx.fillText(shown.length > 46 ? `${shown.slice(0, 43)}…` : shown, 328, 1290);
+      ctx.fillStyle = '#93a1b4';
+      ctx.font = '400 17px Inter, system-ui, sans-serif';
+      ctx.fillText('Point a phone camera at the code.', 328, 1322);
       ctx.fillStyle = '#78889c';
       ctx.font = '400 16px Inter, system-ui, sans-serif';
-      ctx.fillText('VERIFIED ≠ SAFE · UNKNOWN ≠ success', 112, 1290);
+      ctx.fillText('VERIFIED ≠ SAFE · UNKNOWN ≠ success', 112, 1444);
 
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('image failed');
@@ -168,7 +234,7 @@ export function ReceiptPassport({
     } finally {
       setBusy(false);
     }
-  }, [busy, link, receipt, status, amount, color, issued, verdict]);
+  }, [busy, link, qr, receipt, status, amount, color, issued, verdict]);
 
   return (
     <div className="passport" style={{ ['--passport' as string]: color }}>
@@ -212,6 +278,14 @@ export function ReceiptPassport({
           <div>
             <span className="k">Signature</span>
             <strong className="mono">{shortId(receipt.signature, 16, 8)}</strong>
+          </div>
+        </div>
+        <div className="passport-share">
+          <QrCode value={link} label="QR code for the verify link" />
+          <div className="passport-share-copy">
+            <span className="k">Verify link</span>
+            <code className="mono">{link}</code>
+            <span className="passport-share-note">Point a phone camera at the code. The link opens the independent verifier.</span>
           </div>
         </div>
         <div className="passport-foot">

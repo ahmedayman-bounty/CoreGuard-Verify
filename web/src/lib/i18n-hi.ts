@@ -196,6 +196,11 @@ export const HI: Record<string, string> = {
   'Could not draw the plan card — copy the link instead':
     'योजना कार्ड नहीं बन सका — लिंक कॉपी करें',
   'Receipt passport': 'रसीद पासपोर्ट',
+  'Scan to verify': 'सत्यापित करने के लिए स्कैन करें',
+  'QR code for the verify link': 'सत्यापन लिंक का QR कोड',
+  'Verify link': 'सत्यापन लिंक',
+  'Point a phone camera at the code. The link opens the independent verifier.':
+    'फोन कैमरा कोड पर रखें। लिंक स्वतंत्र सत्यापनकर्ता खोलता है।',
   Amount: 'राशि',
   Invoice: 'चालान',
   Payment: 'भुगतान',

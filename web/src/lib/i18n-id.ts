@@ -196,6 +196,11 @@ export const ID: Record<string, string> = {
   'Could not draw the plan card — copy the link instead':
     'Tidak dapat menggambar kartu rencana — salin tautannya',
   'Receipt passport': 'Paspor tanda terima',
+  'Scan to verify': 'Pindai untuk verifikasi',
+  'QR code for the verify link': 'Kode QR untuk tautan verifikasi',
+  'Verify link': 'Tautan verifikasi',
+  'Point a phone camera at the code. The link opens the independent verifier.':
+    'Arahkan kamera ponsel ke kode. Tautan membuka pemeriksa independen.',
   Amount: 'Jumlah',
   Invoice: 'Faktur',
   Payment: 'Pembayaran',
