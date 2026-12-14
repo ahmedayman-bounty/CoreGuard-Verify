@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { currentLang, onLangChange, setLang, type Lang } from '../lib/i18n';
 import { ConfigProvider, useConfig } from '../lib/config';
 import { formatUptime, useLaneHealth } from '../lib/lane';
+import { COVERAGE } from '../lib/i18n-coverage';
 import { CommandDesk, LaneRail, MobileDock, ProductMega, PRODUCT_GROUPS } from './AppChrome';
 import type { ToastDetail } from '../lib/api';
 
@@ -122,12 +123,11 @@ const LANG_OPTIONS: Array<{ code: Lang; native: string; short: string }> = [
 ];
 
 /**
- * Share of the English source that this locale actually translates.
- * Arabic is the reference dictionary (793 keys at the time of writing).
- * A language below 90% is marked Beta in the menu: the rest falls back to
- * English by design, and the menu says so instead of pretending otherwise.
+ * Share of the curated core interface strings that this locale translates.
+ * The numbers come from scripts/i18n-coverage.mjs, which reads the packs and
+ * fails the build when pt/id/hi are short. A language below 100% is marked
+ * Beta: the rest falls back to English by design, and the menu says so.
  */
-const COVERAGE: Record<Lang, number> = { en: 100, ar: 100, fr: 11, es: 10, pt: 10, id: 10, hi: 10 };
 
 export function LangSwitch() {
   const [lang, setLangState] = useState(currentLang);
@@ -206,7 +206,7 @@ export function LangSwitch() {
           <path d="M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z" />
         </svg>
         <span lang={lang}>{current.native}</span>
-        <span className={`lang-btn-meter${COVERAGE[current.code] < 90 ? ' beta' : ''}`} aria-hidden="true">
+        <span className={`lang-btn-meter${COVERAGE[current.code] < 100 ? ' beta' : ''}`} aria-hidden="true">
           {COVERAGE[current.code]}%
         </span>
         <span className="lang-caret" aria-hidden="true">
@@ -233,8 +233,8 @@ export function LangSwitch() {
               onClick={() => pick(l.code)}
             >
               <span className="lang-option-name">{l.native}</span>
-              <span className={`lang-option-code${COVERAGE[l.code] < 90 ? ' beta' : ''}`}>
-                {l.short} · {COVERAGE[l.code]}%{COVERAGE[l.code] < 90 ? ' · BETA' : ''}
+              <span className={`lang-option-code${COVERAGE[l.code] < 100 ? ' beta' : ''}`}>
+                {l.short} · {COVERAGE[l.code]}%{COVERAGE[l.code] < 100 ? ' · BETA' : ''}
               </span>
               <span className="lang-meter" aria-hidden="true">
                 <i style={{ width: `${COVERAGE[l.code]}%` }} />
@@ -247,7 +247,7 @@ export function LangSwitch() {
             </button>
           ))}
           <p className="lang-note">
-            Coverage is measured against the Arabic dictionary. A Beta language falls back to English for the rest.
+            Coverage is measured against the core interface strings. A Beta language falls back to English for the rest.
           </p>
         </div>
       )}

@@ -285,7 +285,9 @@ export function LivingPlan() {
             <div className={`lp-kpi${persona === 'buyer' ? ' focus' : ''}`}>
               <span className="lp-kpi-label">Your cap</span>
               <strong>{pi(plan.capPi)}</strong>
-              <span>{money(plan.capTotal)} in the worst case</span>
+              <span>
+                <span>{money(plan.capTotal)}</span> <span>in the worst case</span>
+              </span>
             </div>
             <div className={`lp-kpi${persona === 'seller' ? ' focus' : ''}`}>
               <span className="lp-kpi-label">Seller receives</span>

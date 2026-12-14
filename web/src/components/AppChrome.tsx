@@ -80,11 +80,16 @@ export function LaneRail() {
           <Caret />
         </button>
         <span className="lane-rail-note">
-          {healthy
-            ? `healthy · ${formatUptime(health?.uptime)} · ${health?.receipts ?? 0} receipts`
-            : health
-              ? 'health unavailable — unknown, never success'
-              : 'checking…'}
+          {healthy ? (
+            <>
+              <span>healthy</span> · {formatUptime(health?.uptime)} · {health?.receipts ?? 0}{' '}
+              <span>receipts</span>
+            </>
+          ) : health ? (
+            'health unavailable — unknown, never success'
+          ) : (
+            'checking…'
+          )}
         </span>
         <a className="lane-rail-keys" href="/verify.html" title="Verify a receipt without an account">
           Verify <kbd>⌘K</kbd>

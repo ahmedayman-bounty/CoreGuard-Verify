@@ -18,6 +18,11 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { AR, AR_HTML } from '../web/src/lib/i18n-ar.ts';
+import { CORE_KEYS } from '../web/src/lib/i18n-core.ts';
+import { COVERAGE } from '../web/src/lib/i18n-coverage.ts';
+import { PT } from '../web/src/lib/i18n-pt.ts';
+import { ID } from '../web/src/lib/i18n-id.ts';
+import { HI } from '../web/src/lib/i18n-hi.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PAGES = ['index', 'app', 'attack', 'merchant', 'verify', 'developers', 'privacy', 'partner', 'admin', 'bnpl', 'brand', 'charity', 'circle', 'demo', 'docs', 'how-it-works', 'integrate', 'profile', 'sanad', 'store', 'terms', 'roadmap'];
@@ -162,6 +167,14 @@ ok('the dictionary is substantial', Object.keys(AR).length >= 120, `${Object.key
 ok('every Arabic value is actually Arabic', Object.values(AR).every(hasArabic));
 ok('rich blocks have their own dictionary', Object.keys(AR_HTML).length >= 8, `${Object.keys(AR_HTML).length} blocks`);
 ok('English is the default in the boot code', /stored \|\| 'en'/.test(read('web/src/lib/i18n.ts')) && /lang !== 'en'/.test(read('web/src/lib/i18n.ts')));
+
+for (const [code, dict] of Object.entries({ pt: PT, id: ID, hi: HI })) {
+  const missingCore = CORE_KEYS.filter((key) => !dict[key]);
+  ok(`${code} translates every core interface string`, missingCore.length === 0, missingCore.slice(0, 3).join(' | '));
+  const expected = Math.round((100 * (CORE_KEYS.length - missingCore.length)) / CORE_KEYS.length);
+  ok(`${code} coverage constant matches the pack`, COVERAGE[code] === expected, `${COVERAGE[code]} vs ${expected}`);
+}
+ok('no Beta badge remains for pt/id/hi', COVERAGE.pt === 100 && COVERAGE.id === 100 && COVERAGE.hi === 100);
 
 const missing = [];
 let proseTotal = 0;
