@@ -94,6 +94,56 @@ function ReceiptLine({ k, v, cls = '' }: { k: string; v: React.ReactNode; cls?: 
   );
 }
 
+type CollarPayload = {
+  priceSource?: string | null;
+  exchangeRate?: { referencePriceUsd?: string | null; priceNowUsd?: string | null; effectivePriceUsd?: string | null };
+  collarBounds?: { bandPct?: number | null; floorPriceUsd?: string | null; capPriceUsd?: string | null };
+  amount?: { piDuePi?: string | null; sellerPayoutUsd?: string | null };
+  reserveMovement?: {
+    reserveBeforeUsd?: string | null;
+    drawRequestedUsd?: string | null;
+    topUpUsd?: string | null;
+    creditUsd?: string | null;
+    residualUsd?: string | null;
+    reserveAfterUsd?: string | null;
+  };
+  buyerCapped?: boolean;
+  moonSurplusToReserve?: boolean;
+};
+
+const usd = (v: unknown): string => (v == null || v === '' ? '—' : `${v} USD`);
+const price = (v: unknown): string => (v == null || v === '' ? '—' : `${v} USD/Pi`);
+
+/** The installment calculation sealed into a collar step: the rate used, the
+ *  collar bounds and the reserve movement. Shown so the user can see how the
+ *  settled amount was computed, not only that it matched the invoice. */
+function CollarBreakdown({ payload }: { payload: CollarPayload }) {
+  const rate = payload.exchangeRate || {};
+  const bounds = payload.collarBounds || {};
+  const amount = payload.amount || {};
+  const reserve = payload.reserveMovement || {};
+  return (
+    <div className="receipt-calc">
+      <ReceiptLine k="rate      " v={`${price(rate.priceNowUsd)} · ${payload.priceSource || '—'}`} />
+      <ReceiptLine k="effective " v={price(rate.effectivePriceUsd)} />
+      <ReceiptLine
+        k="collar    "
+        v={`ref ${price(rate.referencePriceUsd)} · band ±${bounds.bandPct ?? '—'}% · floor ${price(bounds.floorPriceUsd)} · cap ${price(bounds.capPriceUsd)}`}
+      />
+      <ReceiptLine
+        k="buyer     "
+        v={`${fmtPi(amount.piDuePi)}${payload.buyerCapped ? ' · capped at floor' : ''}`}
+      />
+      <ReceiptLine k="seller    " v={usd(amount.sellerPayoutUsd)} />
+      <ReceiptLine
+        k="reserve   "
+        v={`before ${usd(reserve.reserveBeforeUsd)} · draw ${usd(reserve.drawRequestedUsd)} · top-up ${usd(reserve.topUpUsd)} · credit ${usd(reserve.creditUsd)} · residual ${usd(reserve.residualUsd)} · after ${usd(reserve.reserveAfterUsd)}`}
+      />
+      {payload.moonSurplusToReserve && <p className="tiny dim">Surplus above the cap went to the reserve.</p>}
+    </div>
+  );
+}
+
 export function ReceiptBlock({ receipt }: { receipt: Receipt | null }) {
   if (!receipt) return <p className="tiny dim">no receipt yet</p>;
   const steps = receipt.steps || [];
@@ -128,6 +178,9 @@ export function ReceiptBlock({ receipt }: { receipt: Receipt | null }) {
             )}
             {s.payload?.txid ? ' · ' + shortId(s.payload.txid, 12, 6) : ''}
           </span>
+          {s.kind === 'collar' && s.payload?.exchangeRate ? (
+            <CollarBreakdown payload={s.payload as CollarPayload} />
+          ) : null}
         </div>
       ))}
       <div className="hr" style={{ margin: '10px 0' }} />

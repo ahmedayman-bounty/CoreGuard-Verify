@@ -416,6 +416,13 @@ textarea { resize: vertical; font-family: var(--mono); font-size: 12px; line-hei
 .receipt .ok { color: var(--allow); }
 .receipt .no { color: var(--block); }
 .receipt .un { color: var(--unknown); }
+.receipt-calc {
+  margin: 2px 0 8px 18px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 138, 0, 0.35);
+}
+.receipt-calc .k { color: var(--muted-2); }
+.receipt-calc .v { color: var(--ice); }
 
 .stamp {
   display: inline-flex;
