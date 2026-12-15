@@ -147,7 +147,7 @@ export default function PayPage() {
 
   const shareProof = useCallback(() => {
     if (!receipt) return;
-    const url = `${location.origin}/verify.html?id=${encodeURIComponent(receipt.receiptId)}`;
+    const url = `${location.origin}/verify?id=${encodeURIComponent(receipt.receiptId)}`;
     const text = `My CoreGuard payment proof — verify it yourself: ${url}`;
     const nav = navigator as Navigator & { share?: (data: { title: string; text: string; url: string }) => Promise<void> };
     if (nav.share) {
@@ -703,7 +703,7 @@ export default function PayPage() {
                         </button>
                         <button
                           className="btn btn-ghost btn-sm"
-                          onClick={() => copyText(`${location.origin}/verify.html?id=${encodeURIComponent(receipt.receiptId)}`)}
+                          onClick={() => copyText(`${location.origin}/verify?id=${encodeURIComponent(receipt.receiptId)}`)}
                         >
                           Copy verifier link
                         </button>
