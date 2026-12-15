@@ -4313,6 +4313,11 @@ const main = async () => {
     );
     collarInstruction.collar.entries[0].reserveTopUpUsd = '9';
     ok('a tampered top-up entry fails the collar ledger check', verifyCollarLedger(collarInstruction) === false);
+    // Restore the entry so the digest matches again, then edit only the stored
+    // totals: verification must recompute them from the entries and refuse.
+    collarInstruction.collar.entries[0].reserveTopUpUsd = '3';
+    collarInstruction.collar.totals.reserveTopUpUsd = '9';
+    ok('a tampered totals field fails the collar ledger check', verifyCollarLedger(collarInstruction) === false);
     ok('client-declared prices are refused in live mode', clientPriceAllowed('live') === false && clientPriceAllowed('sandbox') === true);
     const tooBig = (() => {
       try {
@@ -5007,6 +5012,211 @@ const main = async () => {
         arSource.includes('خارطة الطريق'),
       'see web/src/pages/RoadmapPage.tsx'
     );
+  }
+
+  section('Collar settlement over HTTP: a low price tops up the seller, a high price credits the reserve, a thin reserve leaves a residual');
+  {
+    // A dedicated store on its own port and data directory. The server's own
+    // price authority (PI_BNPL_REFERENCE_PRICE_USD) is changed between two
+    // restarts, so both settlements are real HTTP payments, not function calls.
+    const httpDir = mkdtempSync(join(tmpdir(), 'cg-collar-http-'));
+    const httpPort = safePort(3900 + (process.pid % 300));
+    const httpBase = `http://127.0.0.1:${httpPort}`;
+    const httpSecret = 'h'.repeat(64);
+    let httpChild = null;
+    const start = async (env = {}) => {
+      httpChild = startServer(httpPort, {
+        PI_DATA_DIR: httpDir,
+        PI_SESSION_SECRET: httpSecret,
+        PI_BNPL_REFERENCE_PRICE_USD: '',
+        ...env,
+      });
+      return waitForServer(httpBase);
+    };
+    const stop = async () => {
+      await stopServer(httpChild);
+      httpChild = null;
+    };
+    try {
+      ok('the collar HTTP store starts at the reference price', await start(), httpChild.tail());
+      // Fund the volatility reserve with eight unrelated $50 plans: each
+      // credits 30% of the 2.5% fee (0.375 USD), so a full 3 USD top-up is
+      // payable when the price drops below the collar floor.
+      let funded = 0;
+      for (let i = 1; i <= 8; i += 1) {
+        const funder = await signIn(`collar_http_funder_${i}`, httpBase);
+        const funderQuote = await req('/api/bnpl/quote', {
+          method: 'POST',
+          cookie: funder.cookie,
+          base: httpBase,
+          body: { amountUsd: '50', tranches: 2, referencePriceUsd: '1' },
+        });
+        const funderFacility = await req('/api/finance/facilities', {
+          method: 'POST',
+          cookie: funder.cookie,
+          base: httpBase,
+          body: { purpose: 'purchase', amountPi: 50, tranches: 2, bnplValueUsd: '50', referencePriceUsd: '1', quote: funderQuote.json?.plan, pq: funderQuote.json?.pq },
+        });
+        if (funderQuote.status === 200 && funderFacility.status === 201) funded += 1;
+      }
+      ok('eight reserve-funding plans are created over HTTP', funded === 8, `funded=${funded}`);
+      const seller = await signIn('collar_http_seller', httpBase);
+      const buyer = await signIn('collar_http_buyer', httpBase);
+      const profile = await req('/api/partners/settlement-profile', {
+        method: 'POST',
+        cookie: seller.cookie,
+        base: httpBase,
+        body: { merchantId: 'tenant-collar-http', mallId: 'collar-mall-http', model: 'MERCHANT_FUNDED', payoutAsset: 'PI', payoutDestination: 'G' + 'H'.repeat(55) },
+      });
+      const quote = await req('/api/bnpl/quote', {
+        method: 'POST',
+        cookie: buyer.cookie,
+        base: httpBase,
+        body: { amountUsd: '40', tranches: 4, referencePriceUsd: '1', merchantId: 'tenant-collar-http', mallId: 'collar-mall-http' },
+      });
+      const facilityRes = await req('/api/finance/facilities', {
+        method: 'POST',
+        cookie: buyer.cookie,
+        base: httpBase,
+        body: {
+          purpose: 'purchase',
+          amountPi: 40,
+          tranches: 4,
+          bnplValueUsd: '40',
+          referencePriceUsd: '1',
+          merchantId: 'tenant-collar-http',
+          mallId: 'collar-mall-http',
+          quote: quote.json?.plan,
+          pq: quote.json?.pq,
+        },
+      });
+      const facility = facilityRes.json?.facility;
+      ok(
+        'the quoted facility is created before any price move',
+        profile.status === 200 && quote.status === 200 && facilityRes.status === 201,
+        `profile=${profile.status} quote=${quote.status} create=${facilityRes.status} ${facilityRes.json?.error || ''}`,
+      );
+      await stop();
+
+      // Low price: the server's own feed prices tranche 1 at 0.4 USD/Pi.
+      ok('the collar HTTP store restarts with a low server price', await start({ PI_BNPL_REFERENCE_PRICE_USD: '0.4' }), httpChild.tail());
+      const lowIntent = await req('/api/intents', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { invoiceId: facility?.tranches?.[0]?.invoiceId } });
+      const lowPid = 'sbx_collar_http_low_' + Date.now();
+      await req('/api/payments/authorize', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: lowIntent.json?.intent?.id, paymentId: lowPid } });
+      const lowDone = await req('/api/payments/complete', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: lowIntent.json?.intent?.id, paymentId: lowPid } });
+      const lowMine = await req('/api/partners/settlement-profile/mine', { cookie: seller.cookie, base: httpBase });
+      const lowInstruction = (lowMine.json?.instructions || []).find((i) => i.facilityId === facility?.id) || {};
+      const lowEntry = (lowInstruction.collar?.entries || []).find((e) => e.seq === 1) || {};
+      const lowReceiptStep = (lowDone.json?.receipt?.steps || []).find((s) => s.kind === 'collar')?.payload || {};
+      ok(
+        'a low server price posts the seller top-up onto the merchant settlement instruction',
+        lowIntent.status === 201 &&
+          lowDone.json?.verdict === 'ALLOW' &&
+          lowEntry.priceSource === 'SERVER_ENV' &&
+          lowEntry.priceNowUsd === '0.4' &&
+          lowEntry.effectivePriceUsd === '0.8' &&
+          lowEntry.floorPriceUsd === '0.8' &&
+          lowEntry.capPriceUsd === '1.2' &&
+          lowEntry.reserveDrawRequestedUsd === '3' &&
+          lowEntry.reserveTopUpUsd === '3' &&
+          lowEntry.residualUsd === '0' &&
+          lowEntry.sellerPayoutUsd === '8' &&
+          lowEntry.reserveCreditUsd === '0' &&
+          lowEntry.reserveBeforeUsd === '3' &&
+          lowEntry.reserveAfterUsd === '0' &&
+          lowReceiptStep.exchangeRate?.priceNowUsd === '0.4' &&
+          lowReceiptStep.reserveMovement?.topUpUsd === '3' &&
+          verifyCollarLedger(lowInstruction) === true,
+        `intent=${lowIntent.status} pay=${lowDone.status} entry=${JSON.stringify(lowEntry).slice(0, 260)}`,
+      );
+      await stop();
+
+      // High price: tranche 2 settles at 2.0 USD/Pi; the surplus is credited.
+      ok('the collar HTTP store restarts with a high server price', await start({ PI_BNPL_REFERENCE_PRICE_USD: '2' }), httpChild.tail());
+      const highIntent = await req('/api/intents', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { invoiceId: facility?.tranches?.[1]?.invoiceId } });
+      const highPid = 'sbx_collar_http_high_' + Date.now();
+      await req('/api/payments/authorize', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: highIntent.json?.intent?.id, paymentId: highPid } });
+      const highDone = await req('/api/payments/complete', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: highIntent.json?.intent?.id, paymentId: highPid } });
+      const highMine = await req('/api/partners/settlement-profile/mine', { cookie: seller.cookie, base: httpBase });
+      const highInstruction = (highMine.json?.instructions || []).find((i) => i.facilityId === facility?.id) || {};
+      const highEntry = (highInstruction.collar?.entries || []).find((e) => e.seq === 2) || {};
+      const highReceiptStep = (highDone.json?.receipt?.steps || []).find((s) => s.kind === 'collar')?.payload || {};
+      ok(
+        'a high server price posts the surplus to the reserve and pays the seller in full',
+        highIntent.status === 201 &&
+          highDone.json?.verdict === 'ALLOW' &&
+          highEntry.priceSource === 'SERVER_ENV' &&
+          highEntry.priceNowUsd === '2' &&
+          highEntry.effectivePriceUsd === '1.2' &&
+          highEntry.reserveTopUpUsd === '0' &&
+          highEntry.reserveCreditUsd === '6.666666' &&
+          highEntry.sellerPayoutUsd === '10' &&
+          highEntry.residualUsd === '0' &&
+          highEntry.reserveBeforeUsd === '0' &&
+          highEntry.reserveAfterUsd === '6.666666' &&
+          highReceiptStep.exchangeRate?.priceNowUsd === '2' &&
+          highReceiptStep.reserveMovement?.creditUsd === '6.666666' &&
+          verifyCollarLedger(highInstruction) === true &&
+          verifySettlementInstruction(highInstruction) === true,
+        `intent=${highIntent.status} pay=${highDone.status} entry=${JSON.stringify(highEntry).slice(0, 260)}`,
+      );
+      ok(
+        'the merchant instruction totals both tranches: top-up 3, surplus 6.666666, payout 18',
+        highInstruction.collar?.totals?.tranchesSettled === 2 &&
+          highInstruction.collar?.totals?.reserveTopUpUsd === '3' &&
+          highInstruction.collar?.totals?.reserveCreditUsd === '6.666666' &&
+          highInstruction.collar?.totals?.sellerPayoutUsd === '18' &&
+          highInstruction.collar?.totals?.residualUsd === '0',
+        JSON.stringify(highInstruction.collar?.totals),
+      );
+      await stop();
+
+      // Thin reserve: tranche 3 settles at 0.1 USD/Pi. The required top-up is
+      // 6.75 USD but the reserve holds only 6.666666 USD, so the applied top-up
+      // clamps and the 0.083334 USD shortfall is reported as residual.
+      ok('the collar HTTP store restarts with a thin-reserve price', await start({ PI_BNPL_REFERENCE_PRICE_USD: '0.1' }), httpChild.tail());
+      const thinIntent = await req('/api/intents', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { invoiceId: facility?.tranches?.[2]?.invoiceId } });
+      const thinPid = 'sbx_collar_http_thin_' + Date.now();
+      await req('/api/payments/authorize', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: thinIntent.json?.intent?.id, paymentId: thinPid } });
+      const thinDone = await req('/api/payments/complete', { method: 'POST', cookie: buyer.cookie, base: httpBase, body: { intentId: thinIntent.json?.intent?.id, paymentId: thinPid } });
+      const thinMine = await req('/api/partners/settlement-profile/mine', { cookie: seller.cookie, base: httpBase });
+      const thinInstruction = (thinMine.json?.instructions || []).find((i) => i.facilityId === facility?.id) || {};
+      const thinEntry = (thinInstruction.collar?.entries || []).find((e) => e.seq === 3) || {};
+      const thinReceiptStep = (thinDone.json?.receipt?.steps || []).find((s) => s.kind === 'collar')?.payload || {};
+      ok(
+        'a reserve smaller than the top-up clamps it and records the residual on the receipt and the merchant instruction',
+        thinIntent.status === 201 &&
+          thinDone.json?.verdict === 'ALLOW' &&
+          thinEntry.priceSource === 'SERVER_ENV' &&
+          thinEntry.priceNowUsd === '0.1' &&
+          thinEntry.effectivePriceUsd === '0.8' &&
+          thinEntry.reserveDrawRequestedUsd === '6.666666' &&
+          thinEntry.reserveTopUpUsd === '6.666666' &&
+          thinEntry.residualUsd === '0.083334' &&
+          thinEntry.sellerPayoutUsd === '7.916666' &&
+          thinEntry.reserveBeforeUsd === '6.666666' &&
+          thinEntry.reserveAfterUsd === '0' &&
+          thinReceiptStep.exchangeRate?.priceNowUsd === '0.1' &&
+          thinReceiptStep.reserveMovement?.topUpUsd === '6.666666' &&
+          thinReceiptStep.reserveMovement?.residualUsd === '0.083334' &&
+          thinReceiptStep.reserveMovement?.reserveAfterUsd === '0' &&
+          verifyCollarLedger(thinInstruction) === true &&
+          verifySettlementInstruction(thinInstruction) === true,
+        `intent=${thinIntent.status} pay=${thinDone.status} entry=${JSON.stringify(thinEntry).slice(0, 260)}`,
+      );
+      ok(
+        'the merchant instruction carries the residual through its totals after three tranches',
+        thinInstruction.collar?.totals?.tranchesSettled === 3 &&
+          thinInstruction.collar?.totals?.reserveTopUpUsd === '9.666666' &&
+          thinInstruction.collar?.totals?.reserveCreditUsd === '6.666666' &&
+          thinInstruction.collar?.totals?.residualUsd === '0.083334' &&
+          thinInstruction.collar?.totals?.sellerPayoutUsd === '25.916666',
+        JSON.stringify(thinInstruction.collar?.totals),
+      );
+    } finally {
+      await stop();
+      rmSync(httpDir, { recursive: true, force: true });
+    }
   }
 
   section('Release assets (signed checksums + SBOM)');

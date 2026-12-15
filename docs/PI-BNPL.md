@@ -491,8 +491,9 @@ The quote is no longer an advisory preview:
   the reserve on a price rise), `residualUsd` and the receipt id; totals
   accumulate across tranches. The ledger sits outside the origination
   core so the frozen instruction digest still verifies, and it has its own
-  digest checked by `verifyCollarLedger`; re-posting a tranche replaces its
-  entry, so a retry cannot double-count a top-up. On a price drop the
+  digest checked by `verifyCollarLedger`; verification also recomputes the
+  totals from the entries, so an edited total fails the check. Re-posting a
+  tranche replaces its entry, so a retry cannot double-count a top-up. On a price drop the
   seller's payout for that tranche is the buyer's spot value plus the
   top-up; on a price rise the seller gets the tranche value and the
   surplus goes to the reserve. The `bnpl.collar_applied` and
@@ -512,7 +513,11 @@ The quote is no longer an advisory preview:
   receipt's hash chain and Merkle root, so the receipt itself proves how
   the settled amount was calculated. The pay page receipt shows the same
   breakdown (rate, collar bounds, buyer/seller amounts and reserve
-  movement) under the `collar` step.
+  movement) under the `collar` step, and the merchant hub shows it per
+  settled tranche in its Settlement receipts card from the merchant's own
+  instruction. The verifier page / receipt passport shows the same
+  breakdown for anyone who opens the shared receipt link. These views only
+  read the stored data; the receipt and the instruction seals are unchanged.
 - Open BNPL value and reserve ratios use integer micro-USD arithmetic
   (`openBnplValueUsd`, `applyReserveMovement`). One plan is capped at
   `1,000,000 USD`.
@@ -539,7 +544,12 @@ claim to move funds outside the Pi ledger itself.
   ceiling, and collar entries posted to the settlement instruction for
   both a price drop and a price rise, the rate/bounds/reserve breakdown on
   ledger entries and sealed settlement receipts, plus the merchant reading
-  its own instruction (700 checks in the clean suite).
+  its own instruction. A dedicated HTTP store restarts with a low server
+  price, a high one, and then a price whose required top-up is larger than
+  the reserve. It settles one tranche at each price and checks the top-up,
+  the surplus and the residual on the sealed receipt and the merchant's
+  settlement instruction, plus a tampered-totals refusal (712 checks in
+  the clean suite).
 - `npm run verify:p3p4` — mandates and refunds, including cross-tenant
   idempotency keys and cap reservation (52 checks).
 - `POST /api/bnpl/quote` — session-gated; optional `priceNowUsd` previews
