@@ -45,17 +45,17 @@ const PRIMARY_LINKS: NavLink[] = [
 
 const GUARANTEE_LINKS: NavLink[] = [
   { href: '/how-it-works.html#guarantees', label: 'Repayment shield', note: 'How a plan is enforced', icon: 'shield' },
-  { href: '/sanad.html', label: 'Sanad promises', note: 'A promise between two people', icon: 'sanad' },
-  { href: '/verify.html', label: 'Verify receipts', note: 'Check the evidence yourself', icon: 'verify' },
+  { href: '/sanad', label: 'Sanad promises', note: 'A promise between two people', icon: 'sanad' },
+  { href: '/verify', label: 'Verify receipts', note: 'Check the evidence yourself', icon: 'verify' },
 ];
 
 const MORE_LINKS: NavLink[] = [
-  { href: '/docs.html', label: 'Docs', icon: 'docs' },
-  { href: '/developers.html', label: 'Developers', icon: 'dev' },
+  { href: '/docs', label: 'Docs', icon: 'docs' },
+  { href: '/developers', label: 'Developers', icon: 'dev' },
   { href: '/integrate.html', label: 'Connect / llms.txt', note: 'For apps, partners and AI agents', icon: 'integrate' },
   { href: '/roadmap.html', label: 'Roadmap', icon: 'roadmap' },
-  { href: '/brand.html', label: 'Brand identity', icon: 'brand' },
-  { href: '/profile.html', label: 'Trust profile', icon: 'profile' },
+  { href: '/brand', label: 'Brand identity', icon: 'brand' },
+  { href: '/profile', label: 'Trust profile', icon: 'profile' },
 ];
 
 /** Product-menu icons by product name (the mobile menu's expressive layer). */
@@ -438,7 +438,7 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
             </span>
           )}
           <LangSwitch />
-          <a className="btn btn-primary btn-sm nav-cta" href="/app.html">
+          <a className="btn btn-primary btn-sm nav-cta" href="/app">
             Open app
           </a>
           <button
@@ -500,7 +500,7 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
               </a>
             ))}
           </div>
-          <a className="btn btn-primary btn-block nav-mobile-cta" href="/app.html" onClick={() => setMobile(false)}>
+          <a className="btn btn-primary btn-block nav-mobile-cta" href="/app" onClick={() => setMobile(false)}>
             Open app
           </a>
         </div>
@@ -569,7 +569,7 @@ export function FooterFull() {
             <p>Buyers pay in Pi. Partners settle in the currency they choose.</p>
           </div>
           <div className="footer-cta-actions">
-            <a className="btn btn-primary" href="/partner.html">
+            <a className="btn btn-primary" href="/partner">
               Add the gateway
             </a>
             <a className="btn btn-ghost" href="/how-it-works.html">
@@ -591,29 +591,29 @@ export function FooterFull() {
             <h4>Buy in Pi</h4>
             <a href="/bnpl.html">Buy now, pay later</a>
             <a href="/how-it-works.html">How it works</a>
-            <a href="/store.html">Pioneer store</a>
-            <a href="/circle.html">Savings circles</a>
-            <a href="/charity.html">Charity box</a>
+            <a href="/store">Pioneer store</a>
+            <a href="/circle">Savings circles</a>
+            <a href="/charity">Charity box</a>
           </div>
           <div>
             <h4>Trust</h4>
-            <a href="/verify.html">Verify receipts</a>
-            <a href="/sanad.html">Sanad promises</a>
-            <a href="/profile.html">Trust profile</a>
-            <a href="/attack.html">Attack lab</a>
-            <a href="/brand.html">Brand identity</a>
+            <a href="/verify">Verify receipts</a>
+            <a href="/sanad">Sanad promises</a>
+            <a href="/profile">Trust profile</a>
+            <a href="/attack">Attack lab</a>
+            <a href="/brand">Brand identity</a>
           </div>
           <div>
             <h4>Build &amp; company</h4>
-            <a href="/partner.html">Partner gateway</a>
-            <a href="/merchant.html">Merchant hub</a>
-            <a href="/developers.html">Integration kit</a>
+            <a href="/partner">Partner gateway</a>
+            <a href="/merchant">Merchant hub</a>
+            <a href="/developers">Integration kit</a>
             <a href="https://github.com/coreguard-global" target="_blank" rel="noreferrer noopener">GitHub organization</a>
             <a href="https://www.linkedin.com/company/coreguard-global" target="_blank" rel="noreferrer noopener">LinkedIn — CoreGuard Global</a>
-            <a href="/docs.html">Docs</a>
+            <a href="/docs">Docs</a>
             <a href="/roadmap.html">Roadmap</a>
-            <a href="/privacy.html">Privacy</a>
-            <a href="/terms.html">Terms</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
             <a href="https://minepi.com/pi-next" target="_blank" rel="noreferrer noopener">
               Pi Next
             </a>
@@ -721,7 +721,7 @@ class PageErrorBoundary extends React.Component<{ children: React.ReactNode }, {
               </button>
               <a className="btn btn-ghost" href="/">Home</a>
               <a className="btn btn-ghost" href="/bnpl.html">Buy now, pay later</a>
-              <a className="btn btn-ghost" href="/verify.html">Verify a receipt</a>
+              <a className="btn btn-ghost" href="/verify">Verify a receipt</a>
             </div>
           </section>
         </div>

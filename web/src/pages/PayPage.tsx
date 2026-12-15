@@ -683,7 +683,7 @@ export default function PayPage() {
               <div className="card">
                 <div className="card-hd">
                   <h3>Evidence receipt</h3>
-                  <a className="tiny" href="/verify.html">
+                  <a className="tiny" href="/verify">
                     verifier →
                   </a>
                 </div>
@@ -692,7 +692,7 @@ export default function PayPage() {
                     <>
                       <ReceiptBlock receipt={receipt} />
                       <div className="flex-between mt-14">
-                        <a className="tiny" href={`/verify.html?id=${encodeURIComponent(receipt.receiptId)}`}>
+                        <a className="tiny" href={`/verify?id=${encodeURIComponent(receipt.receiptId)}`}>
                           open in verifier →
                         </a>
                         <span className="tiny dim mono">{receipt.steps?.length || 0} steps sealed</span>
