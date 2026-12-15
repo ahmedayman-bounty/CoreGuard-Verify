@@ -510,7 +510,9 @@ The quote is no longer an advisory preview:
   carries a `collar` step with the same breakdown (`buildCollarReceipt`:
   exchange rate, collar bounds, amounts and reserve movement), inside the
   receipt's hash chain and Merkle root, so the receipt itself proves how
-  the settled amount was calculated.
+  the settled amount was calculated. The pay page receipt shows the same
+  breakdown (rate, collar bounds, buyer/seller amounts and reserve
+  movement) under the `collar` step.
 - Open BNPL value and reserve ratios use integer micro-USD arithmetic
   (`openBnplValueUsd`, `applyReserveMovement`). One plan is capped at
   `1,000,000 USD`.
