@@ -418,6 +418,22 @@ export function buildCollarReceipt({
 }
 
 /**
+ * Totals are always derived from the entries, never trusted as stored data.
+ * The same function builds them at settlement and recomputes them during
+ * verification, so an edited total cannot pass the ledger check.
+ */
+function collarTotals(entries) {
+  const sum = (key) => entries.reduce((total, item) => total + toMicro(item[key], key), 0n);
+  return {
+    tranchesSettled: entries.length,
+    sellerPayoutUsd: fromMicro(sum('sellerPayoutUsd')),
+    reserveTopUpUsd: fromMicro(sum('reserveTopUpUsd')),
+    reserveCreditUsd: fromMicro(sum('reserveCreditUsd')),
+    residualUsd: fromMicro(sum('residualUsd')),
+  };
+}
+
+/**
  * Post one settled tranche's collar result onto the merchant's frozen
  * settlement instruction. The reserve top-up paid to the seller is part of
  * the merchant payout leg, not only an event. Entries are added outside the
@@ -481,17 +497,10 @@ export function applyCollarSettlement({
   const entries = prior.filter((existing) => existing.seq !== seq);
   entries.push(entry);
   entries.sort((a, b) => a.seq - b.seq);
-  const sum = (key) => entries.reduce((total, item) => total + toMicro(item[key], key), 0n);
   instruction.collar = {
     v: COLLAR_LEDGER_VERSION,
     entries,
-    totals: {
-      tranchesSettled: entries.length,
-      sellerPayoutUsd: fromMicro(sum('sellerPayoutUsd')),
-      reserveTopUpUsd: fromMicro(sum('reserveTopUpUsd')),
-      reserveCreditUsd: fromMicro(sum('reserveCreditUsd')),
-      residualUsd: fromMicro(sum('residualUsd')),
-    },
+    totals: collarTotals(entries),
     updatedAt: String(at),
     digest: sha256hex(canonical({ instructionId: instruction.instructionId, entries })),
   };
@@ -501,8 +510,19 @@ export function applyCollarSettlement({
 export function verifyCollarLedger(instruction) {
   const ledger = instruction?.collar;
   if (!instruction?.instructionId || !ledger || ledger.v !== COLLAR_LEDGER_VERSION || !Array.isArray(ledger.entries)) return false;
+  if (!ledger.totals || typeof ledger.totals !== 'object') return false;
   try {
-    return sha256hex(canonical({ instructionId: instruction.instructionId, entries: ledger.entries })) === ledger.digest;
+    if (sha256hex(canonical({ instructionId: instruction.instructionId, entries: ledger.entries })) !== ledger.digest) return false;
+    // The digest covers the entries. The totals are checked by recomputing
+    // them from those same entries, so editing a total alone fails here.
+    const expected = collarTotals(ledger.entries);
+    return (
+      ledger.totals.tranchesSettled === expected.tranchesSettled &&
+      ledger.totals.sellerPayoutUsd === expected.sellerPayoutUsd &&
+      ledger.totals.reserveTopUpUsd === expected.reserveTopUpUsd &&
+      ledger.totals.reserveCreditUsd === expected.reserveCreditUsd &&
+      ledger.totals.residualUsd === expected.residualUsd
+    );
   } catch {
     return false;
   }

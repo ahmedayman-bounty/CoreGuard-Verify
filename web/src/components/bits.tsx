@@ -94,7 +94,8 @@ function ReceiptLine({ k, v, cls = '' }: { k: string; v: React.ReactNode; cls?: 
   );
 }
 
-type CollarPayload = {
+export type CollarPayload = {
+  trancheSeq?: number | null;
   priceSource?: string | null;
   exchangeRate?: { referencePriceUsd?: string | null; priceNowUsd?: string | null; effectivePriceUsd?: string | null };
   collarBounds?: { bandPct?: number | null; floorPriceUsd?: string | null; capPriceUsd?: string | null };
@@ -114,10 +115,42 @@ type CollarPayload = {
 const usd = (v: unknown): string => (v == null || v === '' ? '—' : `${v} USD`);
 const price = (v: unknown): string => (v == null || v === '' ? '—' : `${v} USD/Pi`);
 
+/** Map one flat collar ledger entry (merchant instruction) to the same shape
+ *  the sealed receipt step uses, so both surfaces show one breakdown. */
+export function collarPayloadFromEntry(entry: Record<string, unknown>): CollarPayload {
+  return {
+    priceSource: (entry.priceSource as string | null) ?? null,
+    exchangeRate: {
+      referencePriceUsd: (entry.referencePriceUsd as string | null) ?? null,
+      priceNowUsd: (entry.priceNowUsd as string | null) ?? null,
+      effectivePriceUsd: (entry.effectivePriceUsd as string | null) ?? null,
+    },
+    collarBounds: {
+      bandPct: (entry.bandPct as number | null) ?? null,
+      floorPriceUsd: (entry.floorPriceUsd as string | null) ?? null,
+      capPriceUsd: (entry.capPriceUsd as string | null) ?? null,
+    },
+    amount: {
+      piDuePi: (entry.piDuePi as string | null) ?? null,
+      sellerPayoutUsd: (entry.sellerPayoutUsd as string | null) ?? null,
+    },
+    reserveMovement: {
+      reserveBeforeUsd: (entry.reserveBeforeUsd as string | null) ?? null,
+      drawRequestedUsd: (entry.reserveDrawRequestedUsd as string | null) ?? null,
+      topUpUsd: (entry.reserveTopUpUsd as string | null) ?? null,
+      creditUsd: (entry.reserveCreditUsd as string | null) ?? null,
+      residualUsd: (entry.residualUsd as string | null) ?? null,
+      reserveAfterUsd: (entry.reserveAfterUsd as string | null) ?? null,
+    },
+    buyerCapped: entry.buyerCapped === true,
+    moonSurplusToReserve: entry.moonSurplusToReserve === true,
+  };
+}
+
 /** The installment calculation sealed into a collar step: the rate used, the
  *  collar bounds and the reserve movement. Shown so the user can see how the
  *  settled amount was computed, not only that it matched the invoice. */
-function CollarBreakdown({ payload }: { payload: CollarPayload }) {
+export function CollarBreakdown({ payload }: { payload: CollarPayload }) {
   const rate = payload.exchangeRate || {};
   const bounds = payload.collarBounds || {};
   const amount = payload.amount || {};
