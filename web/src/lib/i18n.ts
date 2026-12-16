@@ -23,8 +23,8 @@ const DICTS: Partial<Record<Lang, LocaleDict>> = {};
 
 const LOADER: Partial<Record<Lang, () => Promise<LocaleDict>>> = {
   ar: async () => {
-    const m = await import('./i18n-ar.ts');
-    return { plain: m.AR, rich: m.AR_HTML };
+    const [m, x] = await Promise.all([import('./i18n-ar.ts'), import('./i18n-ar-extra.ts')]);
+    return { plain: { ...m.AR, ...x.AR_EXTRA }, rich: m.AR_HTML };
   },
   fr: async () => {
     const m = await import('./i18n-fr.ts');
@@ -125,7 +125,15 @@ export function richHtml(key: string): string | null {
  *  them sentence-case (uppercased only visually). Exact match wins; the
  *  case variants are fallbacks, never overrides. */
 function dictLookup(dict: LocaleDict, key: string): string | undefined {
-  return dict.plain[key] || dict.plain[key.toUpperCase()] || dict.plain[key.toLowerCase()];
+  const direct = dict.plain[key] || dict.plain[key.toUpperCase()] || dict.plain[key.toLowerCase()];
+  if (direct || !/\d/.test(key)) return direct;
+  // Counted phrases ("3 installments", "125 Pi — …") share one entry keyed
+  // with {n}; the numbers are put back in order, never translated.
+  const nums: string[] = [];
+  const template = dict.plain[key.replace(/\d+(?:[.,]\d+)*/g, (m) => (nums.push(m), '{n}'))];
+  if (!template) return undefined;
+  let i = 0;
+  return template.replace(/\{n\}/g, () => nums[i++] ?? '');
 }
 
 export const t = (text: string): string => {
@@ -151,6 +159,22 @@ function saveOriginal(el: Element): Original {
   return entry;
 }
 
+/** Mixed markup ("Pioneer · <chip/>", "{count} receipts"): translate every
+ *  direct text node by mutating its value — node identity is kept, so React
+ *  stays the owner (same rule as the leaf path in translateElement). */
+function translateParts(el: Element, dict: LocaleDict): void {
+  for (const node of el.childNodes) {
+    if (node.nodeType !== 3) continue;
+    const rawPart = node.nodeValue ?? '';
+    const partKey = norm(rawPart);
+    if (!partKey) continue;
+    const part = dictLookup(dict, partKey);
+    if (!part) continue;
+    const next = (rawPart.match(/^\s*/)?.[0] ?? '') + part + (rawPart.match(/\s*$/)?.[0] ?? '');
+    if (rawPart !== next) node.nodeValue = next;
+  }
+}
+
 function translateElement(el: Element): void {
   const dict = activeDict();
   if (!dict) return;
@@ -174,10 +198,14 @@ function translateElement(el: Element): void {
     el.setAttribute(name, translated);
   }
 
-  if (el.children.length > 0) return;
+  if (el.children.length > 0) {
+    translateParts(el, dict);
+    return;
+  }
   const raw = el.textContent ?? '';
   const key = norm(raw);
   const translated = key ? dictLookup(dict, key) : undefined;
+  if (key && !translated && el.childNodes.length > 1) translateParts(el, dict);
   if (!key || !translated) return;
   saveOriginal(el);
   if (raw !== translated) {
