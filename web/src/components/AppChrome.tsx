@@ -565,6 +565,7 @@ export function MobileDock() {
     { href: '/bnpl.html', label: 'Buy', icon: 'buy' },
     { href: '/app', label: 'Pay', icon: 'pi', center: true },
     { href: '/installments', label: 'My installments', icon: 'installments' },
+    { href: '/verify', label: 'Verify', icon: 'verify' },
     { href: '/profile', label: 'Profile', icon: 'profile' },
   ];
   return (
