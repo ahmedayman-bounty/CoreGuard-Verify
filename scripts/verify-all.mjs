@@ -520,6 +520,21 @@ const main = async () => {
     const plansMine = await req('/api/store/plans/mine', { cookie: lender.cookie });
     ok('the seller sees the buyer plan progress', (plansMine.json?.plans || []).some((p) => p.paidCount === 1 && p.installmentCount === 3));
 
+    const buyerInstDashboard = await req('/api/bnpl/mine', { cookie: payer.cookie });
+    const sellerInstDashboard = await req('/api/bnpl/mine', { cookie: lender.cookie });
+    const boughtPlan = (buyerInstDashboard.json?.groups || []).find((g) => g.refId === plan.json.plan.id);
+    const soldPlan = (sellerInstDashboard.json?.groups || []).find((g) => g.refId === plan.json.plan.id);
+    ok('store plans join my installments in both directions with the product name',
+      boughtPlan?.direction === 'OWE' && soldPlan?.direction === 'OWED' && boughtPlan?.itemTitle === 'Plan course');
+    ok('store installment totals reflect the actual receipt, not a declared payment',
+      boughtPlan?.totalPi === '9' && boughtPlan?.paidPi === '3' && boughtPlan?.outstandingPi === '6' && boughtPlan?.paidCount === 1);
+    ok('the paid store installment links its receipt and unpaid installments link existing invoices',
+      boughtPlan?.installments?.[0]?.receiptId === pdone.json?.receipt?.receiptId && boughtPlan?.installments?.[1]?.invoiceId === plan.json.plan.installments[1].invoiceId);
+    ok('next-30-day display sums include all outstanding installments with due dates inside the window',
+      Number(buyerInstDashboard.json?.totals?.dueNext30Pi) === Math.round((buyerInstDashboard.json?.installments || [])
+        .filter((i) => i.direction === 'OWE' && i.status !== 'paid' && i.status !== 'covered' && i.dueDate && Date.parse(i.dueDate) <= Date.now() + 30 * 86400000)
+        .reduce((sum, i) => sum + Number(i.amountPi), 0) * 1e7) / 1e7);
+
     // Large plans carry a 20% buyer bond, and paying an installment before
     // its due date earns the buyer a rebate credit against future fees.
     const bigItem = await req('/api/store/items', {
@@ -4959,6 +4974,17 @@ const main = async () => {
         sellerGroup?.paidCount === 0,
       `buyer=${JSON.stringify(buyerGroup).slice(0, 160)} sellerReceivable=${sellerDash.json?.totals?.receivablePi}`
     );
+    ok('my installments retains the direct purchase product name', buyerGroup?.itemTitle === 'Dash item');
+    ok('my installments shows the total, paid and unpaid amounts without changing terms',
+      buyerGroup?.totalPi === '40' && buyerGroup?.paidPi === '0' && buyerGroup?.outstandingPi === '40');
+    ok('my installments includes each existing checkout invoice',
+      buyerGroup?.installments?.every((i) => typeof i.invoiceId === 'string' && i.invoiceId.length > 0));
+    const unrelated = await signIn('installments_unrelated');
+    const unrelatedMine = await req('/api/bnpl/mine', { cookie: unrelated.cookie });
+    ok('my installments does not reveal another buyer or seller plan',
+      !(unrelatedMine.json?.groups || []).some((g) => g.refId === buyerGroup?.refId));
+    ok('unknown public wallets stay null, not invented',
+      buyerGroup?.counterpartyWallet === null || /^G[A-Z2-7]{55}$/.test(buyerGroup?.counterpartyWallet || ''));
     const layoutSource2 = readFileSync(join(ROOT, 'web/src/components/Layout.tsx'), 'utf8');
     const stylesSource2 = readFileSync(join(ROOT, 'web/src/styles.css'), 'utf8');
     const sanadSource2 = readFileSync(join(ROOT, 'web/src/pages/SanadPage.tsx'), 'utf8');

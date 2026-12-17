@@ -57,6 +57,7 @@ const MORE_LINKS: NavLink[] = [
   { href: '/roadmap', label: 'Roadmap', icon: 'roadmap' },
   { href: '/brand', label: 'Brand identity', icon: 'brand' },
   { href: '/profile', label: 'Trust profile', icon: 'profile' },
+  { href: '/installments', label: 'My installments', icon: 'installments' },
 ];
 
 /** Product-menu icons by product name (the mobile menu's expressive layer). */
@@ -102,6 +103,8 @@ export function NavIcon({ name }: { name?: string }) {
   };
   const shield = 'M12 3l7 2.6V11c0 4.8-3 8.2-7 9.8C8 19.2 5 15.8 5 11V5.6L12 3Z';
   switch (name) {
+    case 'installments':
+      return (<svg {...common}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 2v4M15 2v4M8 10h8M8 14h8M8 18h4" /></svg>);
     case 'home':
       return (<svg {...common}><path d="M3 10.5 12 3l9 7.5" /><path d="M5.5 9.5V21h13V9.5" /></svg>);
     case 'bnpl':
@@ -509,7 +512,7 @@ function MobileMenu({
                 </span>
               </a>
               <div className="menu-quick">
-                {QUICK_LINKS.map((l) => (
+                {QUICK_LINKS.filter((l) => l.href !== '/installments').map((l) => (
                   <a
                     key={l.href}
                     href={l.href}
@@ -588,6 +591,7 @@ export function BrandMark() {
 export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string; label: string }> }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [meUsername, setMeUsername] = useState<string | null>(null);
+  const [dueCount, setDueCount] = useState(0);
   useEffect(() => {
     let alive = true;
     const loadMe = () => {
@@ -596,6 +600,13 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
           if (!alive) return;
           const name = me.user?.username ? String(me.user.username) : null;
           setMeUsername(name);
+          if (!name) setDueCount(0);
+          else api<{ installments?: Array<{ direction?: string; status?: string; dueDate?: string }> }>('/api/bnpl/mine')
+            .then((data) => {
+              if (!alive) return;
+              const horizon = Date.now() + 30 * 86400000;
+              setDueCount((data.installments || []).filter((i) => i.direction !== 'OWED' && i.status !== 'paid' && i.status !== 'covered' && i.dueDate && Date.parse(i.dueDate) <= horizon).length);
+            }).catch(() => { if (alive) setDueCount(0); });
           if (name && name.toLowerCase().replace(/^sandbox_/, '') === 'eslamheshamx') setIsAdmin(true);
         })
         .catch(() => {});
@@ -793,6 +804,7 @@ export function Header({ extraLinks = [] }: { extraLinks?: Array<{ href: string;
                       <span className="me-pi" aria-hidden="true">π</span>
                       <span className="me-name" dir="ltr">@{meUsername}</span>
                     </span>
+                    <a href="/installments" className="btn btn-ghost btn-sm"><NavIcon name="installments" /><span>{t('My installments')}</span>{dueCount > 0 && <span className="pill pill-orange" data-no-i18n>{dueCount}</span>}</a>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleSignOut()}>
                       <span>{t('Sign out')}</span>
                     </button>

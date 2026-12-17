@@ -517,6 +517,7 @@ function TabIcon({ name }: { name: string }) {
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,
   };
+  if (name === 'installments') return (<svg {...common}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 2v4M15 2v4M8 10h8M8 14h8M8 18h4" /></svg>);
   if (name === 'home') {
     return (
       <svg {...common}>
@@ -563,7 +564,7 @@ export function MobileDock() {
     { href: '/', label: 'Home', icon: 'home' },
     { href: '/bnpl.html', label: 'Buy', icon: 'buy' },
     { href: '/app', label: 'Pay', icon: 'pi', center: true },
-    { href: '/verify', label: 'Verify', icon: 'verify' },
+    { href: '/installments', label: 'My installments', icon: 'installments' },
     { href: '/profile', label: 'Profile', icon: 'profile' },
   ];
   return (

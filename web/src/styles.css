@@ -1971,7 +1971,8 @@ html[dir="rtl"] .menu-hero-go { transform: scaleX(-1); }
 .menu-legend { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; font: 500 9.5px var(--mono); letter-spacing: 0.1em; color: var(--muted-2); }
 .menu-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .menu-legend .menu-dot { margin: 0; }
-.nav-mobile-id { display: flex; align-items: center; gap: 10px; }
+.nav-mobile-id { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.nav-mobile-id .btn { gap: 6px; }
 .nav-mobile-id .btn-primary { flex: 1; }
 
 .app-dock { display: none; }

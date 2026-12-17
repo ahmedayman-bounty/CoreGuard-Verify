@@ -4200,6 +4200,10 @@ route('GET', '/api/bnpl/notifications/mine', async (req, res, ctx) => {
   json(res, 200, { consent, schedule: mine });
 });
 
+/** A Pi public wallet address (G…, 56 chars) or null — the installments
+ *  dashboard shows a recorded address or nothing, never a guess. */
+const publicWalletOrNull = (value) => (typeof value === 'string' && /^G[A-Z2-7]{55}$/.test(value.trim()) ? value.trim() : null);
+
 route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
   if (!ctx.session) return json(res, 401, { error: 'Pi session required' });
   const installments = [];
@@ -4213,10 +4217,21 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
     // The seller behind a facility lives in its frozen instruction.
     const sellerUsername = facility.settlementInstruction?.tenantKey
       ? (db().settlementProfiles || []).find((pr) => pr.tenantKey === facility.settlementInstruction.tenantKey)?.ownerUsername || null
-      : null;
+      : (db().settlementProfiles || []).find((pr) => pr.merchantId === facility.merchantId)?.ownerUsername || null;
     const isSellerByInstruction = !!sellerUsername && normPiUsername(sellerUsername) === meKey;
     if (!isBorrower && !isSeller && !isSellerByInstruction) continue;
     const direction = isBorrower ? 'OWE' : 'OWED';
+    // Display-only context for the installments dashboard: what was bought
+    // and the counterparty's public wallet, when one was recorded. Unknown
+    // stays null — never guessed.
+    const sellerProfile = facility.settlementInstruction?.tenantKey
+      ? (db().settlementProfiles || []).find((pr) => pr.tenantKey === facility.settlementInstruction.tenantKey) || null
+      : (db().settlementProfiles || []).find((pr) => pr.merchantId === facility.merchantId) || null;
+    const facilityDeal = facility.directDealId ? (db().directDeals || []).find((d) => d.id === facility.directDealId) || null : null;
+    const facilityItemTitle = facilityDeal?.item || facility.subscriptionRail?.serviceName || null;
+    const facilityWallet = publicWalletOrNull(
+      isBorrower ? (sellerProfile?.payout?.asset === 'PI' ? sellerProfile.payout.destination : null) : facility.payerWallet,
+    );
     for (const tranche of facility.tranches || []) {
       installments.push({
         source: 'facility',
@@ -4226,6 +4241,10 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
         dueDate: tranche.dueDate,
         status: tranche.status,
         receiptId: tranche.receiptId || null,
+        invoiceId: tranche.invoiceId || null,
+        paidAt: tranche.paidAt || null,
+        itemTitle: facilityItemTitle,
+        counterpartyWallet: facilityWallet,
         direction,
         counterpartyUsername: isBorrower ? sellerUsername : facility.borrowerUsername || null,
         merchantId: facility.merchantId || null,
@@ -4245,6 +4264,8 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
     if (!isBorrower && !isLender) continue;
     const direction = isBorrower ? 'OWE' : 'OWED';
     const counterpartyUsername = isBorrower ? sanad.lenderUsername || null : sanad.borrowerUsername || null;
+    const sanadWallet = publicWalletOrNull(isBorrower ? sanad.lenderWalletAddress : sanad.borrowerWalletAddress);
+    const sanadItemTitle = sanad.note ? String(sanad.note).slice(0, 120) : null;
     const list = sanad.installments && sanad.installments.length ? sanad.installments : null;
     if (list) {
       list.forEach((inst, i) => {
@@ -4256,6 +4277,10 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
           dueDate: inst.dueDate,
           status: inst.status,
           receiptId: inst.receiptId || sanad.repaidReceiptId || null,
+          invoiceId: inst.invoiceId || null,
+          paidAt: inst.paidAt || null,
+          itemTitle: sanadItemTitle,
+          counterpartyWallet: sanadWallet,
           direction,
           counterpartyUsername,
           title: 'Sanad promise',
@@ -4270,6 +4295,10 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
         dueDate: sanad.dueDate || null,
         status: sanad.status === 'repaid' ? 'paid' : 'pending',
         receiptId: sanad.repaidReceiptId || null,
+        invoiceId: sanad.repayInvoiceId || null,
+        paidAt: sanad.repaidAt || null,
+        itemTitle: sanadItemTitle,
+        counterpartyWallet: sanadWallet,
         direction,
         counterpartyUsername,
         title: 'Sanad promise',
@@ -4279,6 +4308,38 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
       if (direction === 'OWE') outstandingParts.push(String(sanadView(sanad).unpaidPi));
       else receivableParts.push(String(sanadView(sanad).unpaidPi));
     }
+  }
+  // Store installment plans (bought or sold in the Pioneer store) join the
+  // same dashboard, so one page shows every installment a Pioneer owes or
+  // is owed. Read-only: nothing here changes a plan or a payment.
+  for (const plan of db().plans || []) {
+    const isBuyer = plan.buyerUid === ctx.session.uid;
+    const isSeller = plan.sellerUid === ctx.session.uid;
+    if ((!isBuyer && !isSeller) || plan.status === 'cancelled') continue;
+    const direction = isBuyer ? 'OWE' : 'OWED';
+    const planItem = (db().storeItems || []).find((i) => i.id === plan.itemId);
+    (plan.installments || []).forEach((inst, i) => {
+      installments.push({
+        source: 'plan',
+        refId: plan.id,
+        seq: inst.seq || i + 1,
+        amountPi: String(inst.amountPi),
+        dueDate: inst.dueDate || null,
+        status: inst.status,
+        receiptId: inst.receiptId || null,
+        invoiceId: inst.invoiceId || null,
+        paidAt: inst.paidAt || null,
+        itemTitle: planItem?.title || null,
+        counterpartyWallet: null,
+        direction,
+        counterpartyUsername: (isBuyer ? plan.sellerUsername : plan.buyerUsername) || null,
+        title: 'Store purchase',
+      });
+      if (inst.status !== 'paid') {
+        if (direction === 'OWE') outstandingParts.push(String(inst.amountPi));
+        else receivableParts.push(String(inst.amountPi));
+      }
+    });
   }
   installments.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
   const pending = installments.filter((i) => i.status !== 'paid' && i.status !== 'covered');
@@ -4304,6 +4365,11 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
       merchantId: first.merchantId || null,
       mallId: first.mallId || null,
       title: first.title || (g.source === 'sanad' ? 'Sanad promise' : 'Installment plan'),
+      itemTitle: first.itemTitle || null,
+      counterpartyWallet: first.counterpartyWallet || null,
+      totalPi: sumPiAmounts(g.installments.map((i) => i.amountPi)),
+      paidPi: sumPiAmounts(g.installments.filter((i) => i.status === 'paid' || i.status === 'covered').map((i) => i.amountPi)),
+      overdueCount: pendingG.filter((i) => i.dueDate && Date.parse(i.dueDate) < Date.now()).length,
       paidCount: g.installments.filter((i) => i.status === 'paid' || i.status === 'covered').length,
       outstandingPi: sumPiAmounts(pendingG.map((i) => i.amountPi)),
       nextDueDate: pendingG[0]?.dueDate || null,
@@ -4311,6 +4377,11 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
   });
   const owePending = pending.filter((i) => (i.direction || 'OWE') === 'OWE');
   const owedPending = pending.filter((i) => i.direction === 'OWED');
+  // Dashboard roll-ups (display only): what has already moved, and what
+  // falls due inside the next 30 days in each direction.
+  const settledRows = installments.filter((i) => i.status === 'paid' || i.status === 'covered');
+  const horizon = Date.now() + 30 * 86400000;
+  const within30 = (i) => i.dueDate && Date.parse(i.dueDate) <= horizon;
   json(res, 200, {
     installments,
     groups,
@@ -4321,6 +4392,12 @@ route('GET', '/api/bnpl/mine', async (req, res, ctx) => {
       receivablePi: sumPiAmounts(receivableParts),
       nextDueDate: owePending[0]?.dueDate || null,
       nextReceivableDate: owedPending[0]?.dueDate || null,
+      paidPi: sumPiAmounts(settledRows.filter((i) => (i.direction || 'OWE') === 'OWE').map((i) => i.amountPi)),
+      receivedPi: sumPiAmounts(settledRows.filter((i) => i.direction === 'OWED').map((i) => i.amountPi)),
+      dueNext30Pi: sumPiAmounts(owePending.filter(within30).map((i) => i.amountPi)),
+      receivableNext30Pi: sumPiAmounts(owedPending.filter(within30).map((i) => i.amountPi)),
+      owePendingCount: owePending.length,
+      owedPendingCount: owedPending.length,
     },
   });
 });

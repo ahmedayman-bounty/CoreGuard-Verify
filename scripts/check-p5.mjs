@@ -25,7 +25,7 @@ import { ID } from '../web/src/lib/i18n-id.ts';
 import { HI } from '../web/src/lib/i18n-hi.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PAGES = ['index', 'app', 'attack', 'merchant', 'verify', 'developers', 'privacy', 'partner', 'admin', 'bnpl', 'brand', 'charity', 'circle', 'demo', 'docs', 'how-it-works', 'integrate', 'profile', 'sanad', 'store', 'terms', 'roadmap'];
+const PAGES = ['index', 'app', 'attack', 'merchant', 'verify', 'developers', 'privacy', 'partner', 'admin', 'bnpl', 'brand', 'charity', 'circle', 'demo', 'docs', 'how-it-works', 'integrate', 'profile', 'sanad', 'installments', 'store', 'terms', 'roadmap'];
 const PAGE_SOURCE = {
   index: 'web/src/pages/HomePage.tsx',
   app: 'web/src/pages/PayPage.tsx',
@@ -46,6 +46,7 @@ const PAGE_SOURCE = {
   integrate: 'web/src/pages/IntegratePage.tsx',
   profile: 'web/src/pages/ProfilePage.tsx',
   sanad: 'web/src/pages/SanadPage.tsx',
+  installments: 'web/src/pages/InstallmentsPage.tsx',
   store: 'web/src/pages/StorePage.tsx',
   terms: 'web/src/pages/TermsPage.tsx',
   roadmap: 'web/src/pages/RoadmapPage.tsx',
